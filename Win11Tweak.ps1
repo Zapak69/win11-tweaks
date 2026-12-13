@@ -9,7 +9,7 @@
 # Where the script is published. Used by the one-line web launcher:
 #   PowerShell:  irm https://your-domain | iex
 #   cmd:         powershell -c "irm https://your-domain | iex"
-$ScriptUrl = 'https://raw.githubusercontent.com/YOUR-GITHUB-NAME/win11-tweak/main/Win11Tweak.ps1'
+$ScriptUrl = 'https://raw.githubusercontent.com/Zapak69/win11-tweaks/main/Win11Tweak.ps1'
 
 # --- launcher: relaunch elevated in a hidden console ---
 # conhost --headless hides the console window even when Windows Terminal is the default terminal.
