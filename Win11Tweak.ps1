@@ -1,4 +1,4 @@
-﻿# =====================================================================
+# =====================================================================
 #  Win11 Tweak  -  clean, fast and minimal Windows 11
 #  Every run is recorded so it can be reverted:
 #    - "Backup & apply": system restore point + registry export + change journal
@@ -10,6 +10,9 @@
 #   PowerShell:  irm https://your-domain | iex
 #   cmd:         powershell -c "irm https://your-domain | iex"
 $ScriptUrl = 'https://raw.githubusercontent.com/Zapak69/win11-tweaks/main/Win11Tweak.ps1'
+
+# Loaded first: the trap below applies to the whole script, including the launcher
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 # --- launcher: relaunch elevated in a hidden console ---
 # conhost --headless hides the console window even when Windows Terminal is the default terminal.
@@ -39,7 +42,6 @@ if ($env:W11T_LAUNCHED -ne '1') {
     return
 }
 
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 # Running hidden: show unexpected errors in a message box instead of an invisible console
