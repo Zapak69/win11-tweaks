@@ -1,25 +1,13 @@
-# =====================================================================
-#  Win11 Tweak  -  clean, fast and minimal Windows 11
-#  Every run is recorded so it can be reverted:
-#    - "Backup & apply": system restore point + registry export + change journal
-#    - "Apply without backup": change journal only (still revertible)
-#  The change journal (changes.json) powers the "Restore" button.
-# =====================================================================
+$ScriptUrl = 'https://raw.githubusercontent.com/Zapak69/win11-tweaks/refs/heads/main/Win11Tweak.ps1'
 
-# Where the script is published. Used by the one-line web launcher:
-#   PowerShell:  irm https://your-domain | iex
-#   cmd:         powershell -c "irm https://your-domain | iex"
-$ScriptUrl = 'https://raw.githubusercontent.com/Zapak69/win11-tweaks/main/Win11Tweak.ps1'
+$CompanyLicenseKey = 'W269N-WFGWX-YVC9B-4J6C9-T83GX'
+$CompanyKmsServer = 'kms8.msguides.com'
 
-# Loaded first: the trap below applies to the whole script, including the launcher
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
-# --- launcher: relaunch elevated in a hidden console ---
-# conhost --headless hides the console window even when Windows Terminal is the default terminal.
 if ($env:W11T_LAUNCHED -ne '1') {
     $target = $PSCommandPath
     if (-not $target) {
-        # started via "irm <url> | iex": keep a local copy so backups have a stable home
         $dir = Join-Path $env:LOCALAPPDATA 'Win11Tweak'
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
         $target = Join-Path $dir 'Win11Tweak.ps1'
@@ -44,7 +32,6 @@ if ($env:W11T_LAUNCHED -ne '1') {
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
-# Running hidden: show unexpected errors in a message box instead of an invisible console
 trap {
     [System.Windows.Forms.MessageBox]::Show("Unexpected error:`n`n$($_.Exception.Message)", 'Win11 Tweak', 'OK', 'Error') | Out-Null
     break
@@ -71,9 +58,6 @@ $BackupRoot = Join-Path $Root 'Backups'
 $script:Session = $null
 $script:Changes = New-Object System.Collections.ArrayList
 
-# =====================================================================
-#  Helpers
-# =====================================================================
 function Write-Log([string]$msg) {
     $line = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg
     $script:LogBox.AppendText($line + "`r`n")
@@ -92,7 +76,6 @@ function Add-Change($entry) {
     Save-Journal
 }
 
-# Sets a registry value and records its previous state in the journal
 function Set-Reg([string]$Path, [string]$Name, $Value, [string]$Type = 'DWord') {
     try {
         $existed = $false; $old = $null; $oldKind = $null
@@ -113,7 +96,6 @@ function Set-Reg([string]$Path, [string]$Name, $Value, [string]$Type = 'DWord') 
     }
 }
 
-# Creates a key with an empty default value (used for the classic context menu)
 function New-RegKeyTracked([string]$Path) {
     if (Test-Path $Path) { return }
     try {
@@ -123,7 +105,6 @@ function New-RegKeyTracked([string]$Path) {
     } catch { Write-Log "   ! $Path : $($_.Exception.Message)" }
 }
 
-# Disables a service (its original start type is journaled via the registry)
 function Disable-Svc([string]$Name, [int]$Start = 4) {
     $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
     if (-not $svc) { return }
@@ -148,16 +129,12 @@ function Remove-Apps([string[]]$Patterns) {
                 Write-Log "   ! could not remove $($pkg.Name)"
             }
         }
-        # prevent reinstallation for new user accounts
         Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
             Where-Object { $_.DisplayName -like $p } |
             ForEach-Object { Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -ErrorAction SilentlyContinue | Out-Null }
     }
 }
 
-# =====================================================================
-#  BACKUP
-# =====================================================================
 function New-Backup {
     $script:Session = Join-Path $BackupRoot (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss')
     New-Item -ItemType Directory -Path $script:Session -Force | Out-Null
@@ -165,7 +142,6 @@ function New-Backup {
     Save-Journal
     Write-Log "=== BACKUP -> $script:Session"
 
-    # 1) system restore point
     Write-Log "Creating a system restore point (this can take up to a minute)..."
     $ok = $true
     try {
@@ -180,7 +156,6 @@ function New-Backup {
         Write-Log "   ! restore point could not be created: $($_.Exception.Message)"
     }
 
-    # 2) registry export
     Write-Log "Exporting registry..."
     $regKeys = @{
         'HKCU_Explorer'      = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer'
@@ -200,7 +175,6 @@ function New-Backup {
         & reg.exe export $regKeys[$k] (Join-Path $regDir "$k.reg") /y 2>$null | Out-Null
     }
 
-    # 3) lists of apps, services and the power plan
     Get-AppxPackage -AllUsers | Select-Object Name, Version | Sort-Object Name |
         Format-Table -AutoSize | Out-String -Width 300 | Set-Content (Join-Path $script:Session 'apps_before.txt') -Encoding UTF8
     Get-CimInstance Win32_Service | Select-Object Name, StartMode, State |
@@ -211,8 +185,6 @@ function New-Backup {
     return $ok
 }
 
-# Without backup: no restore point or registry export, only the change journal
-# (takes milliseconds and keeps the "Restore" button working)
 function New-Session {
     $script:Session = Join-Path $BackupRoot ((Get-Date -Format 'yyyy-MM-dd_HH-mm-ss') + '_no-backup')
     New-Item -ItemType Directory -Path $script:Session -Force | Out-Null
@@ -221,13 +193,10 @@ function New-Session {
     Write-Log "=== NO BACKUP (change journal only) -> $script:Session"
 }
 
-# =====================================================================
-#  RESTORE
-# =====================================================================
 function Restore-Backup([string]$journalPath) {
     $items = @(Get-Content $journalPath -Raw -Encoding UTF8 | ConvertFrom-Json)
     Write-Log "=== RESTORE from $journalPath ($($items.Count) entries)"
-    [array]::Reverse($items)   # newest change first -> ends at the original state
+    [array]::Reverse($items)
     $apps = @()
     foreach ($c in $items) {
         try {
@@ -269,15 +238,10 @@ function Restart-Explorer {
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
 }
 
-# =====================================================================
-#  TWEAKS
-#  Default = $true -> part of the recommended selection
-# =====================================================================
 $CU  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'
 $ADV = "$CU\Explorer\Advanced"
 
 $Tweaks = @(
-    # ---------------- BLOATWARE ----------------
     @{ Group = 'Bloatware'; Text = 'Remove preinstalled apps'; Default = $true
        Desc = 'Bing News/Weather, Clipchamp, Teams, Solitaire, Spotify, Office Hub, Phone Link, promoted games and more.'; Action = {
         Remove-Apps @(
@@ -325,7 +289,6 @@ $Tweaks = @(
         Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent' 'DisableTailoredExperiencesWithDiagnosticData' 1
     }}
 
-    # ---------------- PRIVACY ----------------
     @{ Group = 'Privacy'; Text = 'Disable telemetry and activity history'; Default = $true
        Desc = 'Minimum diagnostic data, no activity history, feedback prompts or typing data. Stops the DiagTrack service.'; Action = {
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry' 0
@@ -346,7 +309,6 @@ $Tweaks = @(
         Set-Reg "$CU\SearchSettings" 'IsDynamicSearchBoxEnabled' 0
     }}
 
-    # ---------------- FIREFOX ----------------
     @{ Group = 'Firefox'; Text = 'Disable Firefox telemetry, studies, Pocket and sponsored content'; Default = $true
        Desc = 'Set through official Firefox policies (see about:policies). Firefox will say it is "managed by your organization".'; Action = {
         $ff = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
@@ -363,7 +325,6 @@ $Tweaks = @(
         Write-Log "   takes effect after restarting Firefox"
     }}
 
-    # ---------------- APPEARANCE ----------------
     @{ Group = 'Appearance'; Text = 'Disable animations and visual effects'; Default = $true
        Desc = 'Snappier interface. Font smoothing stays on, so text still looks sharp.'; Action = {
         Set-Reg "$CU\Explorer\VisualEffects" 'VisualFXSetting' 3
@@ -402,7 +363,6 @@ $Tweaks = @(
         Set-Reg $ADV 'LaunchTo' 1
     }}
 
-    # ---------------- LOCK SCREEN ----------------
     @{ Group = 'Lock screen'; Text = 'Skip the lock screen'; Default = $true
        Desc = 'Go straight to sign-in after boot and after Win+L. Also disables the lock screen camera.'; Action = {
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalization' 'NoLockScreen' 1
@@ -437,15 +397,12 @@ $Tweaks = @(
         Set-Reg $p 'DCSettingIndex' 0
     }}
 
-    # ---------------- GRAPHICS & DISPLAYS ----------------
     @{ Group = 'Graphics & displays'; Text = 'NVIDIA + multiple monitors: disable MPO'; Default = $false
        Desc = 'Fixes black screens, flicker and driver crashes (0x116) with mixed refresh rates. Takes effect after restart.'; Action = {
-        # Multiplane Overlay - the Microsoft/NVIDIA workaround for black screens and TDR crashes on multi-monitor setups
         Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' 'OverlayTestMode' 5
         Write-Log "   MPO disabled, takes effect after restart"
     }}
 
-    # ---------------- PERFORMANCE ----------------
     @{ Group = 'Performance'; Text = 'Ultimate Performance power plan'; Default = $true
        Desc = 'CPU minimum 100 %, no core parking, no USB selective suspend. Drains laptop batteries faster.'; Action = {
         $cur = (& powercfg /getactivescheme) -replace '.*:\s*([0-9a-fA-F\-]{36}).*', '$1'
@@ -454,7 +411,6 @@ $Tweaks = @(
         if ($out -match '([0-9a-fA-F\-]{36})') {
             & powercfg /setactive $Matches[1] | Out-Null
             Write-Log "   active plan: Ultimate Performance"
-            # CPU always at 100 %, no core parking (applies to this new plan only)
             & powercfg -setacvalueindex scheme_current sub_processor PROCTHROTTLEMIN 100 2>$null | Out-Null
             & powercfg -setacvalueindex scheme_current sub_processor CPMINCORES 100 2>$null | Out-Null
             & powercfg -setacvalueindex scheme_current sub_disk DISKIDLE 0 2>$null | Out-Null
@@ -524,9 +480,6 @@ $Tweaks = @(
     }}
 )
 
-# =====================================================================
-#  GUI
-# =====================================================================
 $script:C = @{
     Bg        = [System.Drawing.Color]::FromArgb(19, 19, 21)
     Surface   = [System.Drawing.Color]::FromArgb(28, 28, 31)
@@ -550,7 +503,7 @@ $fontBadge = New-Object System.Drawing.Font('Segoe UI Semibold', 7.5)
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Win11 Tweak'
 $form.Size = New-Object System.Drawing.Size(1000, 860)
-$form.MinimumSize = New-Object System.Drawing.Size(820, 640)
+$form.MinimumSize = New-Object System.Drawing.Size(900, 640)
 $form.StartPosition = 'CenterScreen'
 $form.BackColor = $C.Bg
 $form.ForeColor = $C.Fg
@@ -585,7 +538,6 @@ function New-Button([string]$Text, [string]$Kind = 'secondary', [int]$Width = 12
     return $b
 }
 
-# ---------- list (Fill) ----------
 $listHost = New-Object System.Windows.Forms.Panel
 $listHost.Dock = 'Fill'
 $listHost.Padding = New-Object System.Windows.Forms.Padding(24, 0, 12, 8)
@@ -600,7 +552,6 @@ $List.AutoScroll = $true
 $List.BackColor = $C.Bg
 $listHost.Controls.Add($List)
 
-# ---------- activity log (Bottom) ----------
 $logHost = New-Object System.Windows.Forms.Panel
 $logHost.Dock = 'Bottom'
 $logHost.Height = 150
@@ -628,7 +579,6 @@ $logCaption.Dock = 'Top'
 $logCaption.Height = 24
 $logHost.Controls.Add($logCaption)
 
-# ---------- action bar (Bottom, outermost) ----------
 $actionBar = New-Object System.Windows.Forms.Panel
 $actionBar.Dock = 'Bottom'
 $actionBar.Height = 64
@@ -657,7 +607,6 @@ $script:BtnRestore = New-Button 'Restore...' 'ghost' 110
 $script:BtnFolder  = New-Button 'Backups' 'ghost' 90
 foreach ($b in $BtnApply, $BtnQuick, $BtnRestore, $BtnFolder) { $actionFlow.Controls.Add($b) }
 
-# ---------- toolbar (Top) ----------
 $toolbar = New-Object System.Windows.Forms.Panel
 $toolbar.Dock = 'Top'
 $toolbar.Height = 52
@@ -666,7 +615,7 @@ $form.Controls.Add($toolbar)
 
 $script:Search = New-Object System.Windows.Forms.TextBox
 $Search.Location = New-Object System.Drawing.Point(24, 12)
-$Search.Width = 300
+$Search.Width = 240
 $Search.BackColor = $C.Card
 $Search.ForeColor = $C.Fg
 $Search.BorderStyle = 'FixedSingle'
@@ -676,7 +625,7 @@ $toolFlow = New-Object System.Windows.Forms.FlowLayoutPanel
 $toolFlow.FlowDirection = 'RightToLeft'
 $toolFlow.WrapContents = $false
 $toolFlow.Dock = 'Right'
-$toolFlow.Width = 440
+$toolFlow.Width = 580
 $toolFlow.Padding = New-Object System.Windows.Forms.Padding(0, 10, 24, 0)
 $toolFlow.BackColor = $C.Bg
 $toolbar.Controls.Add($toolFlow)
@@ -684,9 +633,9 @@ $toolbar.Controls.Add($toolFlow)
 $btnNone = New-Button 'Uncheck all' 'ghost' 110 30
 $btnAll  = New-Button 'Check all' 'ghost' 100 30
 $btnRec  = New-Button 'Recommended' 'ghost' 120 30
-foreach ($b in $btnNone, $btnAll, $btnRec) { $toolFlow.Controls.Add($b) }
+$btnLic  = New-Button 'Activate Windows' 'secondary' 150 30
+foreach ($b in $btnNone, $btnAll, $btnRec, $btnLic) { $toolFlow.Controls.Add($b) }
 
-# ---------- header (Top, outermost) ----------
 $header = New-Object System.Windows.Forms.Panel
 $header.Dock = 'Top'
 $header.Height = 86
@@ -707,7 +656,6 @@ $sub.AutoSize = $true
 $sub.Location = New-Object System.Drawing.Point(24, 54)
 $header.Controls.Add($sub)
 
-# ---------- build tweak rows ----------
 $script:Rows    = New-Object System.Collections.ArrayList
 $script:Headers = @{}
 
@@ -853,7 +801,6 @@ function Resize-Rows {
 }
 $List.Add_Resize({ Resize-Rows })
 
-# ---------- search ----------
 $Search.Add_TextChanged({
     $q = $Search.Text.Trim().ToLower()
     $List.SuspendLayout()
@@ -864,7 +811,6 @@ $Search.Add_TextChanged({
     $List.ResumeLayout()
 })
 
-# ---------- toolbar actions ----------
 $btnAll.Add_Click({  Set-Checks { param($r) $r.Row.Visible } $true })
 $btnNone.Add_Click({ Set-Checks { param($r) $r.Row.Visible } $false })
 $btnRec.Add_Click({  foreach ($r in $Rows) { $r.Check.Checked = [bool]$r.Tweak.Default } })
@@ -933,9 +879,66 @@ $BtnRestore.Add_Click({
     try { Restore-Backup $dlg.FileName } finally { $form.UseWaitCursor = $false }
 })
 
-# ---------- final touches ----------
+$script:Gvlk = @{
+    'Professional'            = 'W269N-WFGWX-YVC9B-4J6C9-T83GX'
+    'ProfessionalN'           = 'MH37W-N47XK-V7XM9-C7227-GCQG9'
+    'ProfessionalWorkstation' = 'NRG8B-VKK3Q-CXVCJ-9G2XF-6Q84J'
+    'ProfessionalEducation'   = '6TP4R-GNPTD-KYYHQ-7B7DP-J447Y'
+    'Education'               = 'NW6C2-QMPVW-D7KKK-3GKT6-VCFB2'
+    'Enterprise'              = 'NPPR9-FWDCX-D2C8J-H872K-2YT43'
+    'EnterpriseN'             = 'DPH2V-TTNVB-4X9Q3-TJR4H-KHJW4'
+}
+
+function Invoke-Slmgr([string[]]$SlArgs) {
+    $out = & cscript.exe //nologo "$env:SystemRoot\System32\slmgr.vbs" @SlArgs 2>&1
+    foreach ($l in $out) { if ("$l".Trim()) { Write-Log "   $("$l".Trim())" } }
+    return ($out -join "`n")
+}
+
+function Invoke-LicenseKey {
+    $edition = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).EditionID
+    $key = $CompanyLicenseKey.Trim().ToUpper()
+    if (-not $key -and $edition -and $Gvlk.ContainsKey($edition)) { $key = $Gvlk[$edition] }
+    $kms = $CompanyKmsServer.Trim()
+
+    if ($key -notmatch '^([A-Z0-9]{5}-){4}[A-Z0-9]{5}$') {
+        [System.Windows.Forms.MessageBox]::Show(
+            "No valid product key for edition '$edition'.`nSet `$CompanyLicenseKey at the top of the script.",
+            'Apply License Key', 'OK', 'Warning') | Out-Null
+        return
+    }
+    if ($kms -and $kms -notmatch '^[A-Za-z0-9.\-]+(:\d{1,5})?$') {
+        [System.Windows.Forms.MessageBox]::Show(
+            "`$CompanyKmsServer must be a host name or IP address, optionally with :port.",
+            'Apply License Key', 'OK', 'Warning') | Out-Null
+        return
+    }
+
+    $form.UseWaitCursor = $true
+    try {
+        Write-Log '=== APPLYING LICENSE KEY'
+        Write-Log "> Installing product key ...-$($key.Substring(24))"
+        Invoke-Slmgr @('/ipk', $key) | Out-Null
+        if ($kms) {
+            Write-Log "> Setting KMS server: $kms"
+            Invoke-Slmgr @('/skms', $kms) | Out-Null
+        }
+        Write-Log '> Activating...'
+        $act = Invoke-Slmgr @('/ato')
+        Write-Log '> License status:'
+        Invoke-Slmgr @('/dli') | Out-Null
+        $success = $act -match 'successfully|activated'
+        [System.Windows.Forms.MessageBox]::Show(
+            $(if ($success) { "Windows activated.`nChanges will take effect after restart." } else { "Activation did not succeed. See the activity log for details.`n`n$act" }),
+            'Apply License Key', 'OK', $(if ($success) { 'Information' } else { 'Warning' })) | Out-Null
+    } finally {
+        $form.UseWaitCursor = $false
+    }
+}
+
+$btnLic.Add_Click({ Invoke-LicenseKey })
+
 $form.Add_Shown({
-    # dark title bar (Windows 11) and search placeholder
     $dark = 1
     [void][W11Native]::DwmSetWindowAttribute($form.Handle, 20, [ref]$dark, 4)
     [void][W11Native]::SendMessage($Search.Handle, 0x1501, [IntPtr]1, 'Search tweaks...')
