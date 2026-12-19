@@ -523,6 +523,7 @@ $fontBadge = New-Object System.Drawing.Font('Segoe UI Semibold', 7.5)
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Win11 Tweak'
+$form.ShowIcon = $false
 $form.Size = New-Object System.Drawing.Size(1000, 860)
 $form.MinimumSize = New-Object System.Drawing.Size(900, 640)
 $form.StartPosition = 'CenterScreen'

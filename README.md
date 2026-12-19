@@ -1,32 +1,74 @@
 # Win11 Tweak
 
-A clean, fast and minimal Windows 11 in a few clicks: removes bloatware, turns off ads and telemetry, removes visual effects, and tunes the lock screen and performance settings.
+Removes bloatware, turns off ads and telemetry, and tunes Windows 11 for speed. You pick the tweaks in a window before anything changes, and you can undo them later.
 
-Every run is journaled, so you can revert it with **Restore**. "Backup & apply" also creates a system restore point and a registry export.
+**[Website](https://tweaks.bariciak.dev)** · **[Download the app](https://github.com/Zapak69/win11-tweaks/releases/download/Release/Win11Tweak.exe)** · **[All tweaks](https://tweaks.bariciak.dev/tweaks)** · **[Help](https://tweaks.bariciak.dev/help)**
+
+![The Win11 Tweak window with a list of tweaks, an activity log and the Backup & apply button](https://raw.githubusercontent.com/Zapak69/win11-tweaks/refs/heads/main/docs/screenshot.png)
 
 ## Run it
 
-Open **PowerShell** and paste:
+Every option has the same tweaks and asks for administrator rights.
+
+### App
+
+[Download Win11Tweak.exe](https://github.com/Zapak69/win11-tweaks/releases/download/Release/Win11Tweak.exe) and double-click it. There is nothing to install.
+
+The app is not code-signed, so SmartScreen may warn you the first time. To run it anyway, click **More info**, then **Run anyway**.
+
+### PowerShell
 
 ```powershell
 irm https://raw.githubusercontent.com/Zapak69/win11-tweaks/refs/heads/main/Win11Tweak.ps1 | iex
 ```
 
-or from **cmd**:
+### Command Prompt
 
 ```cmd
 powershell -c "irm https://raw.githubusercontent.com/Zapak69/win11-tweaks/refs/heads/main/Win11Tweak.ps1 | iex"
 ```
 
-The script asks for administrator rights (UAC) and opens the window. No console window stays open.
+### Offline script
 
-Offline: download the repository and double-click `Run.bat`.
+[Download the ZIP](https://github.com/Zapak69/win11-tweaks/archive/refs/heads/main.zip), extract it and double-click `Run.bat`.
 
-### Windows app (.exe)
+## What it can change
 
-[Download Win11Tweak.exe](https://github.com/Zapak69/win11-tweaks/releases/download/Release/Win11Tweak.exe). It is the same tool as a standalone C# app. It needs no PowerShell window and no installation, only Windows 11. The exe is not code-signed, so SmartScreen may show a warning on first launch. License activation is only in the PowerShell version.
+There are 31 tweaks. 24 are preselected, the other 7 are optional.
 
-Build it yourself with the .NET SDK:
+| Group | Tweaks | What it covers |
+| --- | --- | --- |
+| Bloatware | 5 | Preinstalled apps, Copilot, Recall, Widgets, ads and tips |
+| Privacy | 2 | Telemetry, activity history and Bing results in Start |
+| Firefox | 1 | Telemetry, studies, Pocket and sponsored content |
+| Appearance | 6 | Animations, transparency, taskbar and the context menu |
+| Lock screen | 6 | Spotlight, notifications, blur and your e-mail address |
+| Graphics & displays | 1 | Black screens and flicker with NVIDIA and several monitors |
+| Performance | 10 | Power plan, game priority, services and temporary files |
+
+[See what each tweak does](https://tweaks.bariciak.dev/tweaks).
+
+## Undo
+
+1. Click **Restore...** and open the folder named after the date and time of the run.
+2. Pick `changes.json`.
+3. Restart your PC.
+
+**Backup & apply** also creates a system restore point and a registry export. **Apply without backup** only saves `changes.json`, which is enough for **Restore...**
+
+Removed apps and deleted temporary files cannot be restored. You can reinstall the apps from the Microsoft Store.
+
+| Started with | Backup folder |
+| --- | --- |
+| `Win11Tweak.exe` | `Backups` next to the exe |
+| PowerShell or cmd command | `%LOCALAPPDATA%\Win11Tweak\Backups` |
+| `Run.bat` | `Backups` next to the script |
+
+The app and the script can restore each other's backups.
+
+## Build the app
+
+You need the [.NET SDK](https://dotnet.microsoft.com/download).
 
 ```cmd
 dotnet build Win11TweakApp -c Release
@@ -34,22 +76,12 @@ dotnet build Win11TweakApp -c Release
 
 The result is `Win11TweakApp\bin\Release\net48\Win11Tweak.exe`.
 
-## Where are the backups?
-
-- Started from the web: `%LOCALAPPDATA%\Win11Tweak\Backups`
-- Started with `Run.bat`: the `Backups` folder next to the script
-- Started with `Win11Tweak.exe`: the `Backups` folder next to the exe
-
-Both versions use the same journal format, so either one can restore a backup made by the other.
-
-Click **Backups** in the app to open the folder. To revert a run, click **Restore...** and pick its `changes.json`.
-
-## Notes
-
-- Removed apps cannot be restored automatically. Reinstall them from the Microsoft Store.
-- Some tweaks only take effect after a restart.
-- Use at your own risk.
+| Path | Contents |
+| --- | --- |
+| `Win11Tweak.ps1` | PowerShell version |
+| `Win11TweakApp/` | C# app (.NET Framework 4.8) |
+| `docs/` | Website |
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Use at your own risk. Not affiliated with Microsoft.
