@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undo and help - Win11 Tweak</title>
+<meta name="description" content="How to undo Win11 Tweak changes, where backups are saved, and answers to common problems.">
+<meta name="theme-color" content="#131315">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./">Win11 Tweak</a>
+  <nav aria-label="Main">
+    <a href="tweaks">Tweaks</a>
+    <a href="run">How to run</a>
+    <a href="help" aria-current="page">Undo &amp; help</a>
+    <a href="https://github.com/Zapak69/win11-tweaks">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<div class="head">
+  <h1>Undo &amp; help</h1>
+  <p class="lead">How to go back, where your backups are, and what to do when something looks wrong.</p>
+</div>
+<div class="cols">
+  <nav class="side" aria-label="On this page">
+    <ul>
+      <li><a href="#undo">Undo a run</a></li>
+      <li><a href="#backups">Backup folders</a></li>
+      <li><a href="#limits">What can't be undone</a></li>
+      <li><a href="#problems">Common problems</a></li>
+    </ul>
+  </nav>
+  <div>
+    <section id="undo">
+      <h2>Undo a run</h2>
+      <ol class="steps">
+        <li>Open Win11 Tweak and click <b>Restore...</b></li>
+        <li>Open the folder named after the date and time of the run and pick <code>changes.json</code>.</li>
+        <li>Restart your PC.</li>
+      </ol>
+      <p class="hint">If you used <b>Backup &amp; apply</b>, you can also go back to the Windows restore point: press Win+R, type <code>rstrui.exe</code> and press Enter.</p>
+    </section>
+    <section id="backups">
+      <h2>Backup folders</h2>
+      <p class="intro">Click <b>Backups</b> in the app to open the folder. Its location depends on how you started the tool.</p>
+      <table>
+        <thead><tr><th scope="col">Started with</th><th scope="col">Folder</th></tr></thead>
+        <tbody>
+          <tr><td>Win11Tweak.exe</td><td><code>Backups</code> next to the exe</td></tr>
+          <tr><td>PowerShell or cmd command</td><td><code>%LOCALAPPDATA%\Win11Tweak\Backups</code></td></tr>
+          <tr><td>Run.bat</td><td><code>Backups</code> next to the script</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section id="limits">
+      <h2>What can't be undone</h2>
+      <p class="intro">Removed apps and deleted temporary files. You can reinstall the apps from the Microsoft Store.</p>
+    </section>
+    <section id="problems">
+      <h2>Common problems</h2>
+      <dl>
+        <dt>Windows protected your PC</dt>
+        <dd>SmartScreen shows this because the app is not code-signed. Click <b>More info</b>, then <b>Run anyway</b>.</dd>
+        <dt>Nothing opens after I paste the command</dt>
+        <dd>The tool needs administrator rights. Run the command again and confirm the prompt.</dd>
+        <dt>Some changes are not visible</dt>
+        <dd>Restart your PC. Some tweaks only take effect after a restart.</dd>
+        <dt>Firefox says it is managed by your organization</dt>
+        <dd>That is expected. The Firefox tweak uses official Firefox policies. Use <b>Restore...</b> to remove them.</dd>
+        <dt>GPU driver crashes</dt>
+        <dd>Undo the run, then apply again with <b>Hardware-accelerated GPU scheduling</b> unchecked. For black screens or flicker with NVIDIA and several monitors, try the optional <b>disable MPO</b> tweak.</dd>
+        <dt>Something else</dt>
+        <dd><a href="https://github.com/Zapak69/win11-tweaks/issues">Open an issue on GitHub</a>.</dd>
+      </dl>
+    </section>
+  </div>
+</div>
+</main>
+
+<footer class="wrap">
+  <p>Use at your own risk. Not affiliated with Microsoft.</p>
+</footer>
+<div class="sr" role="status" id="status"></div>
+</body>
+</html>

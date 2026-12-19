@@ -76,7 +76,7 @@ namespace Win11Tweak
 
             AutoScaleMode = AutoScaleMode.None;
             Text = AppName;
-            Icon = Icon.ExtractAssociatedIcon(typeof(MainForm).Assembly.Location);
+            ShowIcon = false;
             Font = new Font("Segoe UI", 10);
             BackColor = Bg;
             ForeColor = Fg;

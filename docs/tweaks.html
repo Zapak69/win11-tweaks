@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tweaks - Win11 Tweak</title>
+<meta name="description" content="All 31 Windows 11 tweaks in Win11 Tweak, what each one does, and which are on by default.">
+<meta name="theme-color" content="#131315">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./">Win11 Tweak</a>
+  <nav aria-label="Main">
+    <a href="tweaks" aria-current="page">Tweaks</a>
+    <a href="run">How to run</a>
+    <a href="help">Undo &amp; help</a>
+    <a href="https://github.com/Zapak69/win11-tweaks">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<div class="head">
+  <h1>Tweaks</h1>
+  <p class="lead">All 31 tweaks and what they do. The ones marked <span class="off">optional</span> start unchecked in the app, the rest are preselected.</p>
+</div>
+<div class="filters" hidden>
+  <input type="search" id="q" placeholder="Search tweaks" aria-label="Search tweaks" autocomplete="off">
+  <div class="seg" role="group" aria-label="Show">
+    <button type="button" data-show="all" aria-pressed="true">All</button>
+    <button type="button" data-show="0" aria-pressed="false">Preselected</button>
+    <button type="button" data-show="1" aria-pressed="false">Optional</button>
+  </div>
+</div>
+<div class="cols">
+  <nav class="side" aria-label="Tweak groups">
+    <ul>
+      <li><a href="#bloatware">Bloatware <span>5</span></a></li>
+      <li><a href="#privacy">Privacy <span>2</span></a></li>
+      <li><a href="#firefox">Firefox <span>1</span></a></li>
+      <li><a href="#appearance">Appearance <span>6</span></a></li>
+      <li><a href="#lock-screen">Lock screen <span>6</span></a></li>
+      <li><a href="#graphics-displays">Graphics &amp; displays <span>1</span></a></li>
+      <li><a href="#performance">Performance <span>10</span></a></li>
+    </ul>
+  </nav>
+  <div>
+    <section class="group" id="bloatware">
+      <h2>Bloatware</h2>
+      <ul>
+        <li data-off="0"><h3>Remove preinstalled apps</h3><p>Bing News/Weather, Clipchamp, Teams, Solitaire, Spotify, Office Hub, Phone Link, promoted games and more.</p></li>
+        <li data-off="1"><h3>Remove Xbox apps <span class="off">optional</span></h3><p>Not recommended if you play through Game Pass or use the Xbox Game Bar.</p></li>
+        <li data-off="0"><h3>Fix "ms-gamebar" popup without Game Bar</h3><p>Stops the "get an app to open this ms-gamebar link" window when a controller connects. Skipped if Game Bar is installed.</p></li>
+        <li data-off="0"><h3>Disable Copilot, Recall and Widgets</h3><p>Removes the Copilot app, blocks Recall snapshots and turns off the Widgets board.</p></li>
+        <li data-off="0"><h3>Disable ads, tips and suggested apps</h3><p>No Start menu ads, "suggestions", silent app installs, welcome screens or advertising ID.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="privacy">
+      <h2>Privacy</h2>
+      <ul>
+        <li data-off="0"><h3>Disable telemetry and activity history</h3><p>Minimum diagnostic data, no activity history, feedback prompts or typing data. Stops the DiagTrack service.</p></li>
+        <li data-off="0"><h3>Disable Bing web results in Start search</h3><p>Start menu search only finds local apps, files and settings.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="firefox">
+      <h2>Firefox</h2>
+      <ul>
+        <li data-off="0"><h3>Disable Firefox telemetry, studies, Pocket and sponsored content</h3><p>Set through official Firefox policies (see about:policies). Firefox will say it is "managed by your organization".</p></li>
+      </ul>
+    </section>
+    <section class="group" id="appearance">
+      <h2>Appearance</h2>
+      <ul>
+        <li data-off="0"><h3>Disable animations and visual effects</h3><p>Snappier interface. Font smoothing stays on, so text still looks sharp.</p></li>
+        <li data-off="0"><h3>Disable transparency</h3><p>Solid taskbar, Start menu and window backgrounds.</p></li>
+        <li data-off="0"><h3>Instant menus and faster startup apps</h3><p>Removes the menu show delay and the delay before startup apps launch after sign-in.</p></li>
+        <li data-off="0"><h3>Clean taskbar</h3><p>Search shown as an icon; hides the Task View and Chat buttons.</p></li>
+        <li data-off="1"><h3>Left-align the taskbar <span class="off">optional</span></h3><p>Start button in the corner, like Windows 10.</p></li>
+        <li data-off="0"><h3>Explorer: classic context menu, file extensions, open to This PC</h3><p>Full right-click menu without "Show more options" and file extensions always visible.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="lock-screen">
+      <h2>Lock screen</h2>
+      <ul>
+        <li data-off="0"><h3>Skip the lock screen</h3><p>Go straight to sign-in after boot and after Win+L. Also disables the lock screen camera.</p></li>
+        <li data-off="0"><h3>No Windows Spotlight, tips or fun facts</h3><p>Keeps your own static picture instead of rotating Microsoft images and promo text.</p></li>
+        <li data-off="0"><h3>Hide notifications on the lock screen</h3><p>Messages and e-mails are not visible while the PC is locked.</p></li>
+        <li data-off="0"><h3>Sign-in screen without blur</h3><p>Sharp background picture behind the PIN / password box.</p></li>
+        <li data-off="0"><h3>Hide account e-mail on the sign-in screen</h3><p>Your e-mail address is not shown to anyone looking at the screen.</p></li>
+        <li data-off="1"><h3>Do not require a password after sleep <span class="off">optional</span></h3><p>Less secure: the PC wakes straight to the desktop.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="graphics-displays">
+      <h2>Graphics &amp; displays</h2>
+      <ul>
+        <li data-off="1"><h3>NVIDIA + multiple monitors: disable MPO <span class="off">optional</span></h3><p>Fixes black screens, flicker and driver crashes (0x116) with mixed refresh rates. Takes effect after restart.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="performance">
+      <h2>Performance</h2>
+      <ul>
+        <li data-off="0"><h3>Ultimate Performance power plan</h3><p>CPU minimum 100 %, no core parking, no USB selective suspend. Drains laptop batteries faster.</p></li>
+        <li data-off="0"><h3>Disable Game DVR background recording</h3><p>Stops background capture in games. Game Mode stays on.</p></li>
+        <li data-off="0"><h3>Disable unneeded services</h3><p>Error reporting, Maps, Fax, Retail Demo and Windows Media Player network sharing.</p></li>
+        <li data-off="1"><h3>Block Store apps from running in the background <span class="off">optional</span></h3><p>Saves resources, but notifications from those apps may arrive late.</p></li>
+        <li data-off="0"><h3>Prioritize games and foreground apps</h3><p>Tunes the CPU, GPU and multimedia schedulers for games and keeps Game Mode on.</p></li>
+        <li data-off="0"><h3>Hardware-accelerated GPU scheduling, no power throttling</h3><p>Needs a recent GPU and driver. Turn off if you get GPU driver crashes.</p></li>
+        <li data-off="0"><h3>Faster file system</h3><p>Stops NTFS from writing a "last accessed" timestamp on every file read.</p></li>
+        <li data-off="1"><h3>Disable SysMain (Superfetch) <span class="off">optional</span></h3><p>Only for PCs with SSDs only; on hard drives it slows app launches.</p></li>
+        <li data-off="1"><h3>Disable search indexing <span class="off">optional</span></h3><p>Less disk activity, but file search becomes slower.</p></li>
+        <li data-off="0"><h3>Clean temporary files</h3><p>Empties the user and Windows TEMP folders. Files in use are skipped.</p></li>
+      </ul>
+    </section>
+    <p class="empty" hidden>No tweaks match. <button type="button" class="linkish" id="clear">Clear the search</button></p>
+  </div>
+</div>
+</main>
+
+<footer class="wrap">
+  <p>Use at your own risk. Not affiliated with Microsoft.</p>
+</footer>
+<div class="sr" role="status" id="status"></div>
+</body>
+</html>

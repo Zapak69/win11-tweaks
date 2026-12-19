@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to run - Win11 Tweak</title>
+<meta name="description" content="Run Win11 Tweak as an app, from PowerShell, from Command Prompt, or offline.">
+<meta name="theme-color" content="#131315">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./">Win11 Tweak</a>
+  <nav aria-label="Main">
+    <a href="tweaks">Tweaks</a>
+    <a href="run" aria-current="page">How to run</a>
+    <a href="help">Undo &amp; help</a>
+    <a href="https://github.com/Zapak69/win11-tweaks">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+<div class="head">
+  <h1>How to run it</h1>
+  <p class="lead">Pick one way to start it. The tweaks are the same in all of them.</p>
+</div>
+<div class="cols">
+  <nav class="side" aria-label="On this page">
+    <ul>
+      <li><a href="#app">App</a></li>
+      <li><a href="#powershell">PowerShell</a></li>
+      <li><a href="#cmd">Command Prompt</a></li>
+      <li><a href="#offline">Offline script</a></li>
+      <li><a href="#apply">Apply the tweaks</a></li>
+    </ul>
+  </nav>
+  <div>
+    <section id="app">
+      <h2>App</h2>
+      <ol class="steps">
+        <li>Download the file and double-click it.<br><a class="button" href="https://github.com/Zapak69/win11-tweaks/releases/download/Release/Win11Tweak.exe"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 6.75 8 10.25l3.5-3.5M2.5 13.5h11"/></svg> Download Win11Tweak.exe</a></li>
+        <li>If SmartScreen shows a warning, click <b>More info</b>, then <b>Run anyway</b>. It appears because the app is not code-signed.</li>
+        <li>Confirm the administrator prompt.</li>
+      </ol>
+    </section>
+    <section id="powershell">
+      <h2>PowerShell</h2>
+      <ol class="steps">
+        <li>Right-click the Start button and choose <b>Terminal</b>.</li>
+        <li>Paste this command and press Enter.
+          <div class="cmd">
+  <code id="ps">irm https://raw.githubusercontent.com/Zapak69/win11-tweaks/refs/heads/main/Win11Tweak.ps1 | iex</code>
+  <button class="button" type="button" data-copy="ps" aria-label="Copy PowerShell command">Copy</button>
+</div></li>
+        <li>Confirm the administrator prompt.</li>
+      </ol>
+      <p class="hint">Want to know what it does first? <a href="https://github.com/Zapak69/win11-tweaks/blob/main/Win11Tweak.ps1">Read the script</a>.</p>
+    </section>
+    <section id="cmd">
+      <h2>Command Prompt</h2>
+      <p class="intro">If you use cmd instead of PowerShell, paste this version.</p>
+      <div class="cmd">
+  <code id="cmdline">powershell -c "irm https://raw.githubusercontent.com/Zapak69/win11-tweaks/refs/heads/main/Win11Tweak.ps1 | iex"</code>
+  <button class="button" type="button" data-copy="cmdline" aria-label="Copy Command Prompt command">Copy</button>
+</div>
+    </section>
+    <section id="offline">
+      <h2>Offline script</h2>
+      <p class="intro"><a href="https://github.com/Zapak69/win11-tweaks/archive/refs/heads/main.zip">Download the ZIP</a>, extract it and double-click <code>Run.bat</code>.</p>
+    </section>
+    <section id="apply">
+      <h2>Apply the tweaks</h2>
+      <ol class="steps">
+        <li>Check the tweaks you want. The recommended ones are already checked.</li>
+        <li>Click <b>Backup &amp; apply</b>.</li>
+        <li>Restart your PC when it finishes.</li>
+      </ol>
+      <p class="hint">Not sure about a tweak? <a href="tweaks">See what each one does</a>.</p>
+    </section>
+  </div>
+</div>
+</main>
+
+<footer class="wrap">
+  <p>Use at your own risk. Not affiliated with Microsoft.</p>
+</footer>
+<div class="sr" role="status" id="status"></div>
+</body>
+</html>

@@ -49,3 +49,7 @@ Click **Backups** in the app to open the folder. To revert a run, click **Restor
 - Removed apps cannot be restored automatically. Reinstall them from the Microsoft Store.
 - Some tweaks only take effect after a restart.
 - Use at your own risk.
+
+## License
+
+[MIT](LICENSE)
