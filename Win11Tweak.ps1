@@ -115,6 +115,22 @@ function Disable-Svc([string]$Name, [int]$Start = 4) {
     Write-Log "   service $Name -> $(if ($Start -eq 4) {'disabled'} else {'manual'})"
 }
 
+function Disable-GameBarLinks {
+    if (Get-AppxPackage -Name 'Microsoft.XboxGamingOverlay' -ErrorAction SilentlyContinue) {
+        Write-Log '   Xbox Game Bar is installed - ms-gamebar links left unchanged'
+        return
+    }
+    Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'UseNexusForGameBarEnabled' 0
+    foreach ($p in 'ms-gamebar', 'ms-gamingoverlay') {
+        $k = "HKCU:\Software\Classes\$p"
+        Set-Reg $k 'URL Protocol' '' 'String'
+        Set-Reg $k 'NoOpenWith' '' 'String'
+        New-RegKeyTracked "$k\shell\open\command"
+        Set-Item -Path "$k\shell\open\command" -Value "$env:SystemRoot\System32\systray.exe" -ErrorAction SilentlyContinue
+    }
+    Write-Log '   ms-gamebar links now do nothing (no "get an app" popup)'
+}
+
 function Remove-Apps([string[]]$Patterns) {
     $removedFile = Join-Path $script:Session 'removed_apps.txt'
     foreach ($p in $Patterns) {
@@ -259,6 +275,11 @@ $Tweaks = @(
        Desc = 'Not recommended if you play through Game Pass or use the Xbox Game Bar.'; Action = {
         Remove-Apps @('Microsoft.XboxApp','Microsoft.GamingApp','Microsoft.XboxGamingOverlay','Microsoft.XboxGameOverlay',
                       'Microsoft.XboxSpeechToTextOverlay','Microsoft.Xbox.TCUI')
+        Disable-GameBarLinks
+    }}
+    @{ Group = 'Bloatware'; Text = 'Fix "ms-gamebar" popup without Game Bar'; Default = $true
+       Desc = 'Stops the "get an app to open this ms-gamebar link" window when a controller connects. Skipped if Game Bar is installed.'; Action = {
+        Disable-GameBarLinks
     }}
     @{ Group = 'Bloatware'; Text = 'Disable Copilot, Recall and Widgets'; Default = $true
        Desc = 'Removes the Copilot app, blocks Recall snapshots and turns off the Widgets board.'; Action = {
