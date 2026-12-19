@@ -22,10 +22,25 @@ The script asks for administrator rights (UAC) and opens the window. No console 
 
 Offline: download the repository and double-click `Run.bat`.
 
+### Windows app (.exe)
+
+`Win11Tweak.exe` is the same tool as a standalone C# app. It needs no PowerShell window and no installation, only Windows 11. The exe is not code-signed, so SmartScreen may show a warning on first launch. License activation is only in the PowerShell version.
+
+Build it yourself with the .NET SDK:
+
+```cmd
+dotnet build Win11TweakApp -c Release
+```
+
+The result is `Win11TweakApp\bin\Release\net48\Win11Tweak.exe`.
+
 ## Where are the backups?
 
 - Started from the web: `%LOCALAPPDATA%\Win11Tweak\Backups`
 - Started with `Run.bat`: the `Backups` folder next to the script
+- Started with `Win11Tweak.exe`: the `Backups` folder next to the exe
+
+Both versions use the same journal format, so either one can restore a backup made by the other.
 
 Click **Backups** in the app to open the folder. To revert a run, click **Restore...** and pick its `changes.json`.
 

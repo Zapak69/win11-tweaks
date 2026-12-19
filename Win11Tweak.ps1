@@ -210,7 +210,7 @@ function New-Session {
 }
 
 function Restore-Backup([string]$journalPath) {
-    $items = @(Get-Content $journalPath -Raw -Encoding UTF8 | ConvertFrom-Json)
+    $items = @(Get-Content $journalPath -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
     Write-Log "=== RESTORE from $journalPath ($($items.Count) entries)"
     [array]::Reverse($items)
     $apps = @()
