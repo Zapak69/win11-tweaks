@@ -25,6 +25,47 @@ namespace Win11Tweak
 
     public class Engine
     {
+        const string OwnPlan = "57313154-7765-4b61-8b2c-0f6e1d9a4c35";
+        const string BalancedPlan = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        const string TaskRoot = @"\Microsoft\Windows\";
+
+        public const string OneDriveScript = @"$uninstall = 'Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe'
+$entries = @(""HKLM:\SOFTWARE\$uninstall"", ""HKLM:\SOFTWARE\WOW6432Node\$uninstall"", ""HKCU:\Software\$uninstall"" | Where-Object { Test-Path $_ })
+$folders = @(@($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial) +
+    @(Get-ChildItem 'HKCU:\Software\Microsoft\OneDrive\Accounts' -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValue('UserFolder') }) |
+    Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
+foreach ($name in 'Desktop', 'MyDocuments', 'MyPictures', 'MyMusic', 'MyVideos') {
+    $path = [Environment]::GetFolderPath($name)
+    if (@($folders | Where-Object { $path.StartsWith(""$_\"", 'OrdinalIgnoreCase') }).Count) { ""SKIP|$($name -replace '^My')""; return }
+}
+if ($entries.Count) {
+    Stop-Process -Name OneDrive, FileCoAuth, OneDrive.Sync.Service -Force -ErrorAction SilentlyContinue
+    $locked = @()
+    try {
+        foreach ($folder in $folders) {
+            & icacls.exe $folder /deny '*S-1-5-32-544:(D,DC)' 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { 'FAIL|the OneDrive folder could not be protected, nothing was removed'; return }
+            $locked += $folder
+        }
+        foreach ($entry in $entries) {
+            if (""$((Get-Item $entry).GetValue('UninstallString'))"" -notmatch '^""?(.+?\.exe)""?\s*(.*)$') { continue }
+            $setup = $Matches[1]
+            $arguments = if ($Matches[2]) { $Matches[2] } else { '/uninstall' }
+            $signature = Get-AuthenticodeSignature -LiteralPath $setup -ErrorAction SilentlyContinue
+            if (""$($signature.Status)"" -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { continue }
+            $process = Start-Process -FilePath $setup -ArgumentList $arguments -PassThru
+            [void]$process.WaitForExit(300000)
+        }
+        for ($i = 0; $i -lt 30 -and @($entries | Where-Object { Test-Path $_ }).Count; $i++) { Start-Sleep -Seconds 1 }
+    } finally {
+        foreach ($folder in $locked) { & icacls.exe $folder /remove:d '*S-1-5-32-544' 2>$null | Out-Null }
+    }
+    if (@($entries | Where-Object { Test-Path $_ }).Count) { 'FAIL|the OneDrive uninstaller did not finish' } else { 'OK|' }
+} else { 'NONE|' }
+'HIDE|{018D5C66-4533-4307-9B53-224DE2ED1FE6}'
+Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace' -ErrorAction SilentlyContinue |
+    Where-Object { ""$($_.GetValue(''))"" -like 'OneDrive*' } | ForEach-Object { ""HIDE|$($_.PSChildName)"" }";
+
         static readonly Regex GuidPattern = new Regex(@"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
         static readonly string SystemDir = Environment.SystemDirectory;
         static readonly string WindowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
@@ -32,6 +73,7 @@ namespace Win11Tweak
         readonly List<Change> changes = new List<Change>();
 
         public Action<string> Output = _ => { };
+        public Hardware Hw = new Hardware();
         public string BackupRoot { get; }
         public string Session { get; private set; }
 
@@ -91,6 +133,13 @@ namespace Win11Tweak
                         break;
                     case "RegKey": d["Path"] = c.Path; break;
                     case "Power": d["Guid"] = c.Guid; break;
+                    case "PowerValue":
+                        d["Guid"] = c.Guid;
+                        d["Path"] = c.Path;
+                        d["Name"] = c.Name;
+                        d["Value"] = c.Value;
+                        break;
+                    case "Task": d["Path"] = c.Path; break;
                     case "Appx": d["Name"] = c.Name; break;
                 }
                 return d;
@@ -147,7 +196,7 @@ namespace Win11Tweak
             }
             catch (Exception ex)
             {
-                Log("   ! " + path + "\\" + name + " : " + ex.Message);
+                Log("   ! " + path + "\\" + name + " : " + Messages.Describe(ex));
             }
         }
 
@@ -161,11 +210,13 @@ namespace Win11Tweak
             }
             catch (Exception ex)
             {
-                Log("   ! " + path + " : " + ex.Message);
+                Log("   ! " + path + " : " + Messages.Describe(ex));
             }
         }
 
-        public virtual void DisableService(string name)
+        public void DisableService(string name) => SetService(name, 4);
+
+        public virtual void SetService(string name, int start)
         {
             using (var service = new ServiceController(name))
             {
@@ -173,8 +224,8 @@ namespace Win11Tweak
                 try { status = service.Status; }
                 catch (InvalidOperationException) { return; }
 
-                SetReg(@"HKLM:\SYSTEM\CurrentControlSet\Services\" + name, "Start", 4);
-                if (status == ServiceControllerStatus.Running)
+                SetReg(@"HKLM:\SYSTEM\CurrentControlSet\Services\" + name, "Start", start);
+                if (start == 4 && status == ServiceControllerStatus.Running)
                 {
                     try
                     {
@@ -187,7 +238,106 @@ namespace Win11Tweak
                     }
                 }
             }
-            Log("   service " + name + " -> disabled");
+            Log("   service " + name + " -> " + (start == 4 ? "disabled" : start == 3 ? "manual" : "automatic"));
+        }
+
+        public virtual void DisableTask(string path)
+        {
+            dynamic task = FindTask(path);
+            if (task == null || !task.Enabled) return;
+            AddChange(new Change { Type = "Task", Path = path });
+            task.Enabled = false;
+            Log("   task " + path.Substring(path.LastIndexOf('\\') + 1) + " -> disabled");
+        }
+
+        static dynamic FindTask(string path)
+        {
+            dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
+            scheduler.Connect();
+            try { return scheduler.GetFolder("\\").GetTask(path); }
+            catch (IOException) { return null; }
+        }
+
+        public virtual void SetPowerValue(string sub, string setting, int value, params string[] sources)
+        {
+            Guid plan = Power.ActivePlan();
+            foreach (string source in sources)
+            {
+                if (!Power.Read(plan, new Guid(sub), new Guid(setting), source == "AC", out uint old))
+                {
+                    Log("   ! this power setting is not available on this PC");
+                    return;
+                }
+                AddChange(new Change { Type = "PowerValue", Guid = plan.ToString(), Path = sub + "\\" + setting, Name = source, Value = old });
+                if (!Power.Write(plan, new Guid(sub), new Guid(setting), source == "AC", (uint)value))
+                    Log("   ! the power setting could not be changed");
+            }
+            Power.Activate(plan);
+        }
+
+        public virtual void SetDirectXOption(string name, string value)
+        {
+            const string key = @"HKCU:\Software\Microsoft\DirectX\UserGpuPreferences";
+            const string setting = "DirectXUserGlobalSettings";
+            string current = Reg.TryGet(key, setting, out object old, out RegistryValueKind _) ? Convert.ToString(old) : "";
+            var options = current.Split(';').Where(o => o.Length > 0 && !o.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase)).ToList();
+            options.Add(name + "=" + value);
+            SetReg(key, setting, string.Join(";", options) + ";");
+        }
+
+        public virtual void DisableHibernation()
+        {
+            if (!Reg.TryGet(@"HKLM:\SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled", out object on, out RegistryValueKind _) ||
+                Convert.ToInt32(on) == 0)
+            {
+                Log("   hibernation is already off");
+                return;
+            }
+            AddChange(new Change { Type = "Hibernate" });
+            PowerCfg("/hibernate off");
+            Log("   hibernation off");
+        }
+
+        public virtual void DisableReservedStorage()
+        {
+            string result = null;
+            RunPowerShell(
+                "try {\n" +
+                "  if ((Get-WindowsReservedStorageState -ErrorAction Stop | Out-String) -notmatch 'Enabled') { 'OFF' }\n" +
+                "  else { Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop | Out-Null; 'OK' }\n" +
+                "} catch { Report $_ }", line => result = Reported(line));
+            if (result == "OK") AddChange(new Change { Type = "ReservedStorage" });
+            Log(result == "OK" ? "   reserved storage off"
+                : result == "OFF" ? "   reserved storage is already off"
+                : "   ! reserved storage could not be turned off: " + (result ?? "no response from PowerShell"));
+        }
+
+        public virtual void UninstallOneDrive()
+        {
+            RunPowerShell(OneDriveScript, line =>
+            {
+                string[] parts = line.Split(new[] { '|' }, 2);
+                if (parts.Length != 2) return;
+                switch (parts[0])
+                {
+                    case "SKIP":
+                        Log("   ! OneDrive backs up your " + parts[1] + " folder. Turn that off in the OneDrive settings first, nothing was changed");
+                        break;
+                    case "FAIL":
+                        Log("   ! " + parts[1]);
+                        break;
+                    case "NONE":
+                        Log("   OneDrive is not installed");
+                        break;
+                    case "OK":
+                        AddChange(new Change { Type = "Appx", Name = "Microsoft OneDrive (onedrive.com/download)" });
+                        Log("   OneDrive uninstalled, files in its folder were kept");
+                        break;
+                    case "HIDE":
+                        SetReg(@"HKCU:\Software\Classes\CLSID\" + parts[1], "System.IsPinnedToNameSpaceTree", 0);
+                        break;
+                }
+            });
         }
 
         public virtual void DisableGameBarLinks()
@@ -244,24 +394,35 @@ namespace Win11Tweak
             });
         }
 
-        public virtual void UltimatePowerPlan()
+        bool RememberPlan()
         {
-            string current = FindGuid(PowerCfg("/getactivescheme"));
-            if (current == null)
+            Guid current = Power.ActivePlan();
+            if (current == Guid.Empty)
             {
                 Log("   ! the active power plan could not be read, skipped");
-                return;
+                return false;
             }
-            AddChange(new Change { Type = "Power", Guid = current });
+            AddChange(new Change { Type = "Power", Guid = current.ToString() });
+            return true;
+        }
 
-            string plan = FindGuid(PowerCfg("-duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61"));
-            if (plan == null)
+        public virtual void BalancedPowerPlan()
+        {
+            if (!RememberPlan()) return;
+            Log(Power.Activate(new Guid(BalancedPlan)) ? "   active plan: Balanced" : "   ! the Balanced power plan was not found");
+        }
+
+        public virtual void UltimatePowerPlan()
+        {
+            if (!RememberPlan()) return;
+            if (!PowerCfg("/list").ToLowerInvariant().Contains(OwnPlan))
+                PowerCfg("-duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 " + OwnPlan);
+            if (!Power.Activate(new Guid(OwnPlan)))
             {
-                PowerCfg("/setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
-                Log("   active plan: High Performance");
+                Log(Power.Activate(new Guid("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"))
+                    ? "   active plan: High Performance" : "   ! no high performance plan is available on this PC");
                 return;
             }
-            PowerCfg("/setactive " + plan);
             Log("   active plan: Ultimate Performance");
             PowerCfg("-setacvalueindex scheme_current sub_processor PROCTHROTTLEMIN 100");
             PowerCfg("-setacvalueindex scheme_current sub_processor CPMINCORES 100");
@@ -338,8 +499,7 @@ namespace Win11Tweak
                 "  Checkpoint-Computer -Description " + Quote("Win11Tweak " + DateTime.Now.ToString("yyyy-MM-dd HH:mm")) +
                 " -RestorePointType MODIFY_SETTINGS -ErrorAction Stop\n" +
                 "  'OK'\n" +
-                "} catch { $_.Exception.Message }",
-                line => result = result == null || line == "OK" ? line : result + " " + line);
+                "} catch { Report $_ }", line => result = Reported(line));
             bool ok = result == "OK";
             Log(ok ? "   restore point created" : "   ! restore point could not be created: " + (result ?? "no response from PowerShell"));
 
@@ -379,11 +539,11 @@ namespace Win11Tweak
         public void Apply(IEnumerable<Tweak> tweaks)
         {
             Log("=== APPLYING TWEAKS");
-            foreach (Tweak tweak in tweaks)
+            foreach (Tweak tweak in tweaks.OrderByDescending(t => t.First))
             {
                 Log("> [" + tweak.Group + "] " + tweak.Text);
                 try { tweak.Action(this); }
-                catch (Exception ex) { Log("   ! " + ex.Message); }
+                catch (Exception ex) { Log("   ! " + Messages.Describe(ex)); }
             }
             RestartExplorer();
             Log("=== DONE. Change journal: " + Session);
@@ -398,12 +558,12 @@ namespace Win11Tweak
             foreach (Change c in items)
             {
                 try { RestoreChange(c, apps); }
-                catch (Exception ex) { Log("   ! " + c.Path + "\\" + c.Name + ": " + ex.Message); }
+                catch (Exception ex) { Log("   ! " + c.Path + "\\" + c.Name + ": " + Messages.Describe(ex)); }
             }
-            Log("Registry, services and power settings restored.");
+            Log("Registry, services, scheduled tasks and power settings restored.");
             if (apps.Count > 0)
             {
-                Log("Removed apps cannot be restored automatically - reinstall them from the Microsoft Store if needed:");
+                Log("Removed apps cannot be restored automatically - reinstall them yourself if needed:");
                 foreach (string app in apps) Log("   - " + app);
             }
             Log("For a full rollback you can also use the restore point: rstrui.exe");
@@ -430,10 +590,31 @@ namespace Win11Tweak
                     Reg.DeleteKey(c.Path);
                     break;
                 case "Power":
-                    if (!System.Guid.TryParse(c.Guid, out System.Guid plan))
+                    if (!Guid.TryParse(c.Guid, out Guid plan))
                         throw new InvalidOperationException("invalid power plan in the journal");
                     PowerCfg("/setactive " + plan);
                     Log("   power plan restored");
+                    break;
+                case "PowerValue":
+                    Guid owner = new Guid(c.Guid);
+                    string[] ids = c.Path.Split('\\');
+                    if (!Power.Write(owner, new Guid(ids[0]), new Guid(ids[1]), c.Name == "AC", Convert.ToUInt32(c.Value)))
+                        throw new InvalidOperationException("the power plan no longer exists");
+                    if (Power.ActivePlan() == owner) Power.Activate(owner);
+                    break;
+                case "Task":
+                    if (!c.Path.StartsWith(TaskRoot, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("unexpected task in the journal, left unchanged");
+                    dynamic task = FindTask(c.Path);
+                    if (task != null) task.Enabled = true;
+                    break;
+                case "Hibernate":
+                    PowerCfg("/hibernate on");
+                    Log("   hibernation on");
+                    break;
+                case "ReservedStorage":
+                    RunPowerShell("Set-WindowsReservedStorageState -State Enabled | Out-Null");
+                    Log("   reserved storage on");
                     break;
                 case "Appx":
                     apps.Add(c.Name);
@@ -455,6 +636,12 @@ namespace Win11Tweak
                 Process.Start(Path.Combine(WindowsDir, "explorer.exe"));
         }
 
+        static string Reported(string line)
+        {
+            string[] parts = line.Split(new[] { '|' }, 2);
+            return parts.Length == 2 && int.TryParse(parts[0], out int code) ? Messages.English(parts[1], code) : line;
+        }
+
         static string FindGuid(string text)
         {
             Match m = GuidPattern.Match(text ?? "");
@@ -469,7 +656,9 @@ namespace Win11Tweak
         {
             string full = "$ProgressPreference = 'SilentlyContinue'\n" +
                           "$ErrorActionPreference = 'SilentlyContinue'\n" +
-                          "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false\n" + script;
+                          "[Threading.Thread]::CurrentThread.CurrentUICulture = 'en-US'\n" +
+                          "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false\n" +
+                          "function Report($e) { \"$($e.Exception.HResult)|$($e.Exception.Message -replace '\\s+', ' ')\" }\n" + script;
             Run(Path.Combine(SystemDir, @"WindowsPowerShell\v1.0\powershell.exe"),
                 "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " +
                 Convert.ToBase64String(Encoding.Unicode.GetBytes(full)), onLine, Encoding.UTF8);

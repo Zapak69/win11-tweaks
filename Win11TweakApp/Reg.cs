@@ -32,6 +32,13 @@ namespace Win11Tweak
                 return key != null;
         }
 
+        public static IEnumerable<string> SubKeys(string path)
+        {
+            using (var hive = Hive(path, out string sub))
+            using (var key = hive.OpenSubKey(sub))
+                return key == null ? new string[0] : key.GetSubKeyNames().Where(n => n.All(char.IsDigit)).Select(n => path + "\\" + n).ToArray();
+        }
+
         public static bool TryGet(string path, string name, out object value, out RegistryValueKind kind)
         {
             value = null;

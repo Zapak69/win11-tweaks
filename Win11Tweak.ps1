@@ -50,8 +50,51 @@ using System.Runtime.InteropServices;
 public static class W11Native {
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr hwnd, string appName, string idList);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool SetProcessPreferredUILanguages(uint flags, string languages, out uint count);
+    [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
+    [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, ref Guid scheme);
+    [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, out uint value);
+    [DllImport("powrprof.dll")] static extern uint PowerReadDCValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, out uint value);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteACValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, uint value);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteDCValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, uint value);
+    [DllImport("powrprof.dll")] [return: MarshalAs(UnmanagedType.U1)] static extern bool GetPwrCapabilities([Out] byte[] capabilities);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
+    public static Guid ActivePlan() {
+        IntPtr p;
+        if (PowerGetActiveScheme(IntPtr.Zero, out p) != 0) return Guid.Empty;
+        try { return (Guid)Marshal.PtrToStructure(p, typeof(Guid)); } finally { LocalFree(p); }
+    }
+    public static bool ActivatePlan(Guid plan) { return PowerSetActiveScheme(IntPtr.Zero, ref plan) == 0; }
+    public static long ReadPower(Guid plan, Guid sub, Guid setting, bool ac) {
+        uint value;
+        uint result = ac ? PowerReadACValueIndex(IntPtr.Zero, ref plan, ref sub, ref setting, out value)
+                         : PowerReadDCValueIndex(IntPtr.Zero, ref plan, ref sub, ref setting, out value);
+        return result == 0 ? value : -1L;
+    }
+    public static bool WritePower(Guid plan, Guid sub, Guid setting, bool ac, uint value) {
+        return (ac ? PowerWriteACValueIndex(IntPtr.Zero, ref plan, ref sub, ref setting, value)
+                   : PowerWriteDCValueIndex(IntPtr.Zero, ref plan, ref sub, ref setting, value)) == 0;
+    }
+    public static bool ModernStandby() {
+        byte[] capabilities = new byte[256];
+        return GetPwrCapabilities(capabilities) && capabilities[20] != 0;
+    }
 }
 "@
+
+$languages = [uint32]0
+[void][W11Native]::SetProcessPreferredUILanguages(8, "en-US`0", [ref]$languages)
+[Threading.Thread]::CurrentThread.CurrentUICulture = 'en-US'
+
+function Get-ErrorText($ErrorRecord) {
+    $message = $ErrorRecord.Exception.Message
+    if ($message -match '[\u00C0-\u1FFF\u2070-\uFFFF]') {
+        $cause = $ErrorRecord.Exception.GetBaseException()
+        return 'Windows error 0x{0:X8}' -f $(if ($cause -is [ComponentModel.Win32Exception]) { $cause.NativeErrorCode } else { $cause.HResult })
+    }
+    return $message.Trim()
+}
 
 $Root       = Split-Path -Parent $PSCommandPath
 $BackupRoot = Join-Path $Root 'Backups'
@@ -92,7 +135,7 @@ function Set-Reg([string]$Path, [string]$Name, $Value, [string]$Type = 'DWord') 
         Add-Change @{ Type = 'Reg'; Path = $Path; Name = $Name; Existed = $existed; Value = $old; Kind = $oldKind }
         New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
     } catch {
-        Write-Log "   ! $Path\$Name : $($_.Exception.Message)"
+        Write-Log "   ! $Path\$Name : $(Get-ErrorText $_)"
     }
 }
 
@@ -102,17 +145,246 @@ function New-RegKeyTracked([string]$Path) {
         New-Item -Path $Path -Force -ErrorAction Stop | Out-Null
         Set-Item -Path $Path -Value '' -ErrorAction Stop
         Add-Change @{ Type = 'RegKey'; Path = $Path }
-    } catch { Write-Log "   ! $Path : $($_.Exception.Message)" }
+    } catch { Write-Log "   ! $Path : $(Get-ErrorText $_)" }
 }
 
-function Disable-Svc([string]$Name, [int]$Start = 4) {
+function Set-Svc([string]$Name, [int]$Start) {
     $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
     if (-not $svc) { return }
     Set-Reg "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" 'Start' $Start
     if ($Start -eq 4 -and $svc.Status -eq 'Running') {
         Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
     }
-    Write-Log "   service $Name -> $(if ($Start -eq 4) {'disabled'} else {'manual'})"
+    Write-Log "   service $Name -> $(if ($Start -eq 4) {'disabled'} elseif ($Start -eq 3) {'manual'} else {'automatic'})"
+}
+
+function Disable-Svc([string]$Name) { Set-Svc $Name 4 }
+
+function Get-RegText([string]$Path, [string]$Name) {
+    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if (-not $key) { return '' }
+    return "$($key.GetValue($Name, ''))".Trim()
+}
+
+$ClassRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class'
+
+function Get-ClassKeys([string]$Class) {
+    Get-ChildItem -LiteralPath "$ClassRoot\$Class" -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSChildName -match '^\d+$' } | ForEach-Object { "$ClassRoot\$Class\$($_.PSChildName)" }
+}
+
+function Get-NetworkAdapterKeys {
+    Get-ClassKeys '{4d36e972-e325-11ce-bfc1-08002be10318}' |
+        Where-Object { (Get-RegText $_ 'DeviceInstanceID') -match '^(PCI|USB)\\' }
+}
+
+function New-Gpu([string]$DeviceId, [string]$Name, [string]$Key) {
+    if ($DeviceId -notmatch '^PCI\\VEN_([0-9A-F]{4})') { return }
+    $vendor = switch ($Matches[1]) { '1002' { 'AMD' } '10DE' { 'NVIDIA' } '8086' { 'Intel' } default { 'Other' } }
+    [pscustomobject]@{ Vendor = $vendor; Name = $Name; Key = $Key }
+}
+
+function New-Hardware([string]$CpuVendor, [string]$CpuName, [object[]]$Gpus, [bool]$ModernStandby) {
+    $vendors = @($Gpus | ForEach-Object { $_.Vendor })
+    @{
+        CpuName       = $CpuName
+        Gpus          = $Gpus
+        AmdGpu        = $vendors -contains 'AMD'
+        Amd           = $CpuVendor -eq 'AuthenticAMD' -or $vendors -contains 'AMD'
+        Intel         = $CpuVendor -eq 'GenuineIntel' -or $vendors -contains 'Intel'
+        IntelArc      = [bool]@($Gpus | Where-Object { $_.Vendor -eq 'Intel' -and $_.Name -cmatch 'Arc\S*\s+(Pro\s+)?[AB]\d' }).Count
+        DualX3D       = $CpuVendor -eq 'AuthenticAMD' -and $CpuName -cmatch '(7900|7950|9900|9950)X3D(?!2)|(7945|9955)HX3D'
+        ModernStandby = $ModernStandby
+    }
+}
+
+function Get-Hardware {
+    $cpu = 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0'
+    $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object {
+        $driver = Get-RegText "HKLM:\SYSTEM\CurrentControlSet\Enum\$($_.PNPDeviceID)" 'Driver'
+        New-Gpu $_.PNPDeviceID $_.Name $(if ($driver) { "$ClassRoot\$driver" } else { '' })
+    })
+    if (-not $gpus.Count) {
+        $gpus = @(Get-ClassKeys '{4d36e968-e325-11ce-bfc1-08002be10318}' | ForEach-Object {
+            New-Gpu (Get-RegText $_ 'MatchingDeviceId') (Get-RegText $_ 'DriverDesc') $_
+        })
+    }
+    New-Hardware (Get-RegText $cpu 'VendorIdentifier') (Get-RegText $cpu 'ProcessorNameString') $gpus ([W11Native]::ModernStandby())
+}
+
+function Get-MissingReason([string]$Need) {
+    switch ($Need) {
+        'Amd'           { if (-not $Hw.Amd) { 'AMD only' } }
+        'AmdGpu'        { if (-not $Hw.AmdGpu) { 'AMD GPU only' } }
+        'DualX3D'       { if (-not $Hw.DualX3D) { 'Dual-CCD Ryzen X3D only' } }
+        'NotDualX3D'    { if ($Hw.DualX3D) { 'Not for dual-CCD Ryzen X3D' } }
+        'Intel'         { if (-not $Hw.Intel) { 'Intel only' } }
+        'IntelArc'      { if (-not $Hw.IntelArc) { 'Intel Arc card only' } }
+        'ModernStandby' { if (-not $Hw.ModernStandby) { 'Modern Standby only' } }
+    }
+}
+
+function Format-HardwareName([string]$Name) {
+    (($Name -replace '^\d+th Gen |\((R|TM|C)\)|\sCPU\b|\s@.*$|\s\S+-Core Processor|\sw/.*$', ' ') -replace '\s+', ' ').Trim()
+}
+
+function Get-HardwareSummary {
+    $cpu = if ($Hw.CpuName) { Format-HardwareName $Hw.CpuName } else { 'not detected' }
+    $gpu = if ($Hw.Gpus.Count) { @($Hw.Gpus | ForEach-Object { Format-HardwareName $_.Name }) -join ' + ' } else { 'not detected' }
+    "CPU: $cpu     GPU: $gpu"
+}
+
+$script:Hw = Get-Hardware
+
+function Get-TrackingTask([string]$Path) {
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    try { $scheduler.GetFolder('\').GetTask($Path) } catch { }
+}
+
+function Disable-TrackingTask([string]$Path) {
+    $task = Get-TrackingTask $Path
+    if (-not $task -or -not $task.Enabled) { return }
+    Add-Change @{ Type = 'Task'; Path = $Path }
+    $task.Enabled = $false
+    Write-Log "   task $($task.Name) -> disabled"
+}
+
+function Set-PowerValue([string]$Sub, [string]$Setting, [int]$Value, [string[]]$Sources) {
+    $plan = [W11Native]::ActivePlan()
+    foreach ($source in $Sources) {
+        $old = [W11Native]::ReadPower($plan, $Sub, $Setting, $source -eq 'AC')
+        if ($old -lt 0) {
+            Write-Log '   ! this power setting is not available on this PC'
+            return
+        }
+        Add-Change @{ Type = 'PowerValue'; Guid = "$plan"; Path = "$Sub\$Setting"; Name = $source; Value = $old }
+        if (-not [W11Native]::WritePower($plan, $Sub, $Setting, $source -eq 'AC', $Value)) {
+            Write-Log '   ! the power setting could not be changed'
+        }
+    }
+    [void][W11Native]::ActivatePlan($plan)
+}
+
+function Save-ActivePlan {
+    $current = [W11Native]::ActivePlan()
+    if ($current -eq [guid]::Empty) {
+        Write-Log '   ! the active power plan could not be read, skipped'
+        return $false
+    }
+    Add-Change @{ Type = 'Power'; Guid = "$current" }
+    return $true
+}
+
+function Set-BalancedPlan {
+    if (-not (Save-ActivePlan)) { return }
+    if ([W11Native]::ActivatePlan('381b4222-f694-41f0-9685-ff5bb260df2e')) { Write-Log '   active plan: Balanced' }
+    else { Write-Log '   ! the Balanced power plan was not found' }
+}
+
+function Set-UltimatePlan {
+    if (-not (Save-ActivePlan)) { return }
+    $own = '57313154-7765-4b61-8b2c-0f6e1d9a4c35'
+    if (-not ((& powercfg /list) -match $own)) {
+        & powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 $own 2>$null | Out-Null
+    }
+    if (-not [W11Native]::ActivatePlan($own)) {
+        if ([W11Native]::ActivatePlan('8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c')) { Write-Log '   active plan: High Performance' }
+        else { Write-Log '   ! no high performance plan is available on this PC' }
+        return
+    }
+    Write-Log '   active plan: Ultimate Performance'
+    & powercfg -setacvalueindex scheme_current sub_processor PROCTHROTTLEMIN 100 2>$null | Out-Null
+    & powercfg -setacvalueindex scheme_current sub_processor CPMINCORES 100 2>$null | Out-Null
+    & powercfg -setacvalueindex scheme_current sub_disk DISKIDLE 0 2>$null | Out-Null
+    & powercfg -setacvalueindex scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 2>$null | Out-Null
+    & powercfg /setactive scheme_current | Out-Null
+    Write-Log '   CPU min 100 %, core parking off, USB selective suspend off'
+}
+
+function Set-DirectXOption([string]$Name, [string]$Value) {
+    $key = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+    $options = @((Get-RegText $key 'DirectXUserGlobalSettings') -split ';' | Where-Object { $_ -and $_ -notlike "$Name=*" })
+    Set-Reg $key 'DirectXUserGlobalSettings' ((($options + "$Name=$Value") -join ';') + ';') 'String'
+}
+
+function Disable-Hibernation {
+    if ((Get-RegText 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled') -in '', '0') {
+        Write-Log '   hibernation is already off'
+        return
+    }
+    Add-Change @{ Type = 'Hibernate' }
+    & powercfg /hibernate off | Out-Null
+    Write-Log '   hibernation off'
+}
+
+function Disable-ReservedStorage {
+    try {
+        if ((Get-WindowsReservedStorageState -ErrorAction Stop | Out-String) -notmatch 'Enabled') {
+            Write-Log '   reserved storage is already off'
+            return
+        }
+        Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop | Out-Null
+        Add-Change @{ Type = 'ReservedStorage' }
+        Write-Log '   reserved storage off'
+    } catch {
+        Write-Log "   ! reserved storage could not be turned off: $(Get-ErrorText $_)"
+    }
+}
+
+$OneDriveScript = {
+$uninstall = 'Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe'
+$entries = @("HKLM:\SOFTWARE\$uninstall", "HKLM:\SOFTWARE\WOW6432Node\$uninstall", "HKCU:\Software\$uninstall" | Where-Object { Test-Path $_ })
+$folders = @(@($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial) +
+    @(Get-ChildItem 'HKCU:\Software\Microsoft\OneDrive\Accounts' -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValue('UserFolder') }) |
+    Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
+foreach ($name in 'Desktop', 'MyDocuments', 'MyPictures', 'MyMusic', 'MyVideos') {
+    $path = [Environment]::GetFolderPath($name)
+    if (@($folders | Where-Object { $path.StartsWith("$_\", 'OrdinalIgnoreCase') }).Count) { "SKIP|$($name -replace '^My')"; return }
+}
+if ($entries.Count) {
+    Stop-Process -Name OneDrive, FileCoAuth, OneDrive.Sync.Service -Force -ErrorAction SilentlyContinue
+    $locked = @()
+    try {
+        foreach ($folder in $folders) {
+            & icacls.exe $folder /deny '*S-1-5-32-544:(D,DC)' 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { 'FAIL|the OneDrive folder could not be protected, nothing was removed'; return }
+            $locked += $folder
+        }
+        foreach ($entry in $entries) {
+            if ("$((Get-Item $entry).GetValue('UninstallString'))" -notmatch '^"?(.+?\.exe)"?\s*(.*)$') { continue }
+            $setup = $Matches[1]
+            $arguments = if ($Matches[2]) { $Matches[2] } else { '/uninstall' }
+            $signature = Get-AuthenticodeSignature -LiteralPath $setup -ErrorAction SilentlyContinue
+            if ("$($signature.Status)" -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { continue }
+            $process = Start-Process -FilePath $setup -ArgumentList $arguments -PassThru
+            [void]$process.WaitForExit(300000)
+        }
+        for ($i = 0; $i -lt 30 -and @($entries | Where-Object { Test-Path $_ }).Count; $i++) { Start-Sleep -Seconds 1 }
+    } finally {
+        foreach ($folder in $locked) { & icacls.exe $folder /remove:d '*S-1-5-32-544' 2>$null | Out-Null }
+    }
+    if (@($entries | Where-Object { Test-Path $_ }).Count) { 'FAIL|the OneDrive uninstaller did not finish' } else { 'OK|' }
+} else { 'NONE|' }
+'HIDE|{018D5C66-4533-4307-9B53-224DE2ED1FE6}'
+Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace' -ErrorAction SilentlyContinue |
+    Where-Object { "$($_.GetValue(''))" -like 'OneDrive*' } | ForEach-Object { "HIDE|$($_.PSChildName)" }
+}
+
+function Uninstall-OneDrive {
+    foreach ($line in @(& $OneDriveScript)) {
+        $status, $value = "$line" -split '\|', 2
+        switch ($status) {
+            'SKIP' { Write-Log "   ! OneDrive backs up your $value folder. Turn that off in the OneDrive settings first, nothing was changed" }
+            'FAIL' { Write-Log "   ! $value" }
+            'NONE' { Write-Log '   OneDrive is not installed' }
+            'OK'   {
+                Add-Change @{ Type = 'Appx'; Name = 'Microsoft OneDrive (onedrive.com/download)' }
+                Write-Log '   OneDrive uninstalled, files in its folder were kept'
+            }
+            'HIDE' { Set-Reg "HKCU:\Software\Classes\CLSID\$value" 'System.IsPinnedToNameSpaceTree' 0 }
+        }
+    }
 }
 
 function Disable-GameBarLinks {
@@ -169,7 +441,7 @@ function New-Backup {
         Write-Log "   restore point created"
     } catch {
         $ok = $false
-        Write-Log "   ! restore point could not be created: $($_.Exception.Message)"
+        Write-Log "   ! restore point could not be created: $(Get-ErrorText $_)"
     }
 
     Write-Log "Exporting registry..."
@@ -233,13 +505,25 @@ function Restore-Backup([string]$journalPath) {
                 }
                 'RegKey' { Remove-Item -Path $c.Path -Recurse -Force -ErrorAction SilentlyContinue }
                 'Power'  { & powercfg /setactive $c.Guid | Out-Null; Write-Log "   power plan restored" }
+                'PowerValue' {
+                    $sub, $setting = $c.Path -split '\\'
+                    if (-not [W11Native]::WritePower($c.Guid, $sub, $setting, $c.Name -eq 'AC', $c.Value)) { throw 'the power plan no longer exists' }
+                    if ([W11Native]::ActivePlan() -eq [guid]$c.Guid) { [void][W11Native]::ActivatePlan($c.Guid) }
+                }
+                'Task' {
+                    if ($c.Path -notlike '\Microsoft\Windows\*') { throw 'unexpected task in the journal, left unchanged' }
+                    $task = Get-TrackingTask $c.Path
+                    if ($task) { $task.Enabled = $true }
+                }
+                'Hibernate'       { & powercfg /hibernate on | Out-Null; Write-Log '   hibernation on' }
+                'ReservedStorage' { Set-WindowsReservedStorageState -State Enabled -ErrorAction Stop | Out-Null; Write-Log '   reserved storage on' }
                 'Appx'   { $apps += $c.Name }
             }
-        } catch { Write-Log "   ! $($c.Path)\$($c.Name): $($_.Exception.Message)" }
+        } catch { Write-Log "   ! $($c.Path)\$($c.Name): $(Get-ErrorText $_)" }
     }
-    Write-Log "Registry, services and power settings restored."
+    Write-Log "Registry, services, scheduled tasks and power settings restored."
     if ($apps.Count) {
-        Write-Log "Removed apps cannot be restored automatically - reinstall them from the Microsoft Store if needed:"
+        Write-Log "Removed apps cannot be restored automatically - reinstall them yourself if needed:"
         $apps | Sort-Object -Unique | ForEach-Object { Write-Log "   - $_" }
     }
     Write-Log "For a full rollback you can also use the restore point: rstrui.exe"
@@ -256,6 +540,7 @@ function Restart-Explorer {
 
 $CU  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'
 $ADV = "$CU\Explorer\Advanced"
+$EDGE = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
 
 $Tweaks = @(
     @{ Group = 'Bloatware'; Text = 'Remove preinstalled apps'; Default = $true
@@ -271,11 +556,15 @@ $Tweaks = @(
             'AmazonVideo.PrimeVideo','*LinkedIn*','*Netflix*','*king.com*','*BubbleWitch*','*MarchofEmpires*'
         )
     }}
-    @{ Group = 'Bloatware'; Text = 'Remove Xbox apps'; Default = $false
+    @{ Group = 'Bloatware'; Text = 'Remove Xbox apps'; Default = $false; Needs = 'NotDualX3D'
        Desc = 'Not recommended if you play through Game Pass or use the Xbox Game Bar.'; Action = {
         Remove-Apps @('Microsoft.XboxApp','Microsoft.GamingApp','Microsoft.XboxGamingOverlay','Microsoft.XboxGameOverlay',
                       'Microsoft.XboxSpeechToTextOverlay','Microsoft.Xbox.TCUI')
         Disable-GameBarLinks
+    }}
+    @{ Group = 'Bloatware'; Text = 'Uninstall OneDrive'; Default = $false
+       Desc = 'Removes the app and its entry in Explorer. Files in your OneDrive folder stay. Skipped if it backs up your Desktop or Documents.'; Action = {
+        Uninstall-OneDrive
     }}
     @{ Group = 'Bloatware'; Text = 'Fix "ms-gamebar" popup without Game Bar'; Default = $true
        Desc = 'Stops the "get an app to open this ms-gamebar link" window when a controller connects. Skipped if Game Bar is installed.'; Action = {
@@ -309,6 +598,10 @@ $Tweaks = @(
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures' 1
         Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent' 'DisableTailoredExperiencesWithDiagnosticData' 1
     }}
+    @{ Group = 'Bloatware'; Text = 'No Microsoft 365 ads in Settings'; Default = $true
+       Desc = 'Removes the Microsoft 365 and account offers from the Settings home page.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CloudContent' 'DisableConsumerAccountStateContent' 1
+    }}
 
     @{ Group = 'Privacy'; Text = 'Disable telemetry and activity history'; Default = $true
        Desc = 'Minimum diagnostic data, no activity history, feedback prompts or typing data. Stops the DiagTrack service.'; Action = {
@@ -329,8 +622,89 @@ $Tweaks = @(
         Set-Reg "$CU\Search" 'BingSearchEnabled' 0
         Set-Reg "$CU\SearchSettings" 'IsDynamicSearchBoxEnabled' 0
     }}
+    @{ Group = 'Privacy'; Text = 'Disable speech, typing and app launch tracking'; Default = $true
+       Desc = 'No online speech recognition (voice typing uses it), no inking and typing data, no list of most used apps.'; Action = {
+        Set-Reg 'HKCU:\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy' 'HasAccepted' 0
+        Set-Reg 'HKCU:\Software\Microsoft\InputPersonalization' 'RestrictImplicitInkCollection' 1
+        Set-Reg 'HKCU:\Software\Microsoft\InputPersonalization' 'RestrictImplicitTextCollection' 1
+        Set-Reg 'HKCU:\Software\Microsoft\InputPersonalization\TrainedDataStore' 'HarvestContacts' 0
+        Set-Reg 'HKCU:\Software\Microsoft\Personalization\Settings' 'AcceptedPrivacyPolicy' 0
+        Set-Reg $ADV 'Start_TrackProgs' 0
+    }}
+    @{ Group = 'Privacy'; Text = 'Disable telemetry scheduled tasks'; Default = $true
+       Desc = 'Turns off the Customer Experience, Compatibility Appraiser, Feedback and Autochk data collection tasks.'; Action = {
+        foreach ($n in 'Customer Experience Improvement Program\Consolidator',
+                       'Customer Experience Improvement Program\UsbCeip',
+                       'Application Experience\Microsoft Compatibility Appraiser',
+                       'Application Experience\Microsoft Compatibility Appraiser Exp',
+                       'Application Experience\ProgramDataUpdater',
+                       'Feedback\Siuf\DmClient',
+                       'Feedback\Siuf\DmClientOnScenarioDownload',
+                       'Autochk\Proxy') {
+            Disable-TrackingTask "\Microsoft\Windows\$n"
+        }
+    }}
+    @{ Group = 'Privacy'; Text = 'Turn off location services'; Default = $false
+       Desc = 'Apps and Windows cannot see your location. Maps, weather and automatic time zone stop using it.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors' 'DisableLocation' 1
+    }}
+    @{ Group = 'Privacy'; Text = 'Turn off Find My Device'; Default = $false
+       Desc = 'The PC no longer reports its location to your Microsoft account. You cannot locate it if it gets lost.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\FindMyDevice' 'AllowFindMyDevice' 0
+    }}
 
-    @{ Group = 'Firefox'; Text = 'Disable Firefox telemetry, studies, Pocket and sponsored content'; Default = $true
+    @{ Group = 'Edge & AI'; Text = 'Disable Edge ads, news and shopping offers'; Default = $true
+       Desc = 'No news feed, sponsored links, shopping assistant or rewards. Edge will say it is "managed by your organization".'; Action = {
+        Set-Reg $EDGE 'NewTabPageContentEnabled' 0
+        Set-Reg $EDGE 'NewTabPageHideDefaultTopSites' 1
+        Set-Reg $EDGE 'EdgeShoppingAssistantEnabled' 0
+        Set-Reg $EDGE 'TabServicesEnabled' 0
+        Set-Reg $EDGE 'AlternateErrorPagesEnabled' 0
+        Set-Reg $EDGE 'UserFeedbackAllowed' 0
+        Set-Reg $EDGE 'ShowRecommendationsEnabled' 0
+        Set-Reg $EDGE 'WalletDonationEnabled' 0
+        Set-Reg $EDGE 'HideFirstRunExperience' 1
+        Set-Reg $EDGE 'ShowMicrosoftRewards' 0
+        Set-Reg $EDGE 'DefaultBrowserSettingEnabled' 0
+        Set-Reg $EDGE 'DefaultBrowserSettingsCampaignEnabled' 0
+        Set-Reg $EDGE 'SpotlightExperiencesAndRecommendationsEnabled' 0
+        Set-Reg $EDGE 'ShowAcrobatSubscriptionButton' 0
+    }}
+    @{ Group = 'Edge & AI'; Text = 'Stop Edge from running in the background'; Default = $true
+       Desc = 'No startup boost and no background processes after you close the browser.'; Action = {
+        Set-Reg $EDGE 'StartupBoostEnabled' 0
+        Set-Reg $EDGE 'BackgroundModeEnabled' 0
+    }}
+    @{ Group = 'Edge & AI'; Text = 'Disable Copilot and AI in Edge'; Default = $true
+       Desc = 'Removes the sidebar with Copilot, page reading, AI history search, AI themes and writing help.'; Action = {
+        Set-Reg $EDGE 'CopilotCDPPageContext' 0
+        Set-Reg $EDGE 'CopilotPageContext' 0
+        Set-Reg $EDGE 'HubsSidebarEnabled' 0
+        Set-Reg $EDGE 'Microsoft365CopilotChatIconEnabled' 0
+        Set-Reg $EDGE 'EdgeEntraCopilotPageContext' 0
+        Set-Reg $EDGE 'EdgeHistoryAISearchEnabled' 0
+        Set-Reg $EDGE 'ComposeInlineEnabled' 0
+        Set-Reg $EDGE 'GenAILocalFoundationalModelSettings' 1
+        Set-Reg $EDGE 'NewTabPageBingChatEnabled' 0
+        Set-Reg $EDGE 'BuiltInAIAPIsEnabled' 0
+        Set-Reg $EDGE 'AIGenThemesEnabled' 0
+        Set-Reg $EDGE 'ShareBrowsingHistoryWithCopilotSearchAllowed' 0
+    }}
+    @{ Group = 'Edge & AI'; Text = 'Disable AI in Paint and Notepad'; Default = $false
+       Desc = 'Removes Cocreator, generative fill and erase, background removal and the Notepad writing tools.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint' 'DisableCocreator' 1
+        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint' 'DisableGenerativeFill' 1
+        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint' 'DisableImageCreator' 1
+        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint' 'DisableGenerativeErase' 1
+        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint' 'DisableRemoveBackground' 1
+        Set-Reg 'HKLM:\SOFTWARE\Policies\WindowsNotepad' 'DisableAIFeatures' 1
+    }}
+    @{ Group = 'Edge & AI'; Text = 'Start the Windows AI service only on demand'; Default = $true
+       Desc = 'The AI Fabric service no longer starts with Windows. Apps that need it can still start it.'; Action = {
+        Set-Svc 'WSAIFabricSvc' 3
+    }}
+
+    @{ Group = 'Firefox'; Text = 'Disable Firefox telemetry and sponsored content'; Default = $true
        Desc = 'Set through official Firefox policies (see about:policies). Firefox will say it is "managed by your organization".'; Action = {
         $ff = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
         Set-Reg $ff 'DisableTelemetry' 1
@@ -377,11 +751,56 @@ $Tweaks = @(
        Desc = 'Start button in the corner, like Windows 10.'; Action = {
         Set-Reg $ADV 'TaskbarAl' 0
     }}
-    @{ Group = 'Appearance'; Text = 'Explorer: classic context menu, file extensions, open to This PC'; Default = $true
-       Desc = 'Full right-click menu without "Show more options" and file extensions always visible.'; Action = {
-        New-RegKeyTracked 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+    @{ Group = 'Appearance'; Text = 'End task in the taskbar menu'; Default = $true
+       Desc = 'Right-click a taskbar icon to close a frozen app without opening Task Manager.'; Action = {
+        Set-Reg "$ADV\TaskbarDeveloperSettings" 'TaskbarEndTask' 1
+    }}
+    @{ Group = 'Appearance'; Text = 'Taskbar click opens the last active window'; Default = $false
+       Desc = 'For apps with several windows. Click again to switch to the next one, hover to see them all.'; Action = {
+        Set-Reg $ADV 'LastActiveClick' 1
+    }}
+    @{ Group = 'Appearance'; Text = 'Hide Recommended in the Start menu'; Default = $false
+       Desc = 'Removes the section with recent files and suggestions. Some Windows builds ignore this setting.'; Action = {
+        Set-Reg 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'HideRecommendedSection' 1
+    }}
+    @{ Group = 'Appearance'; Text = 'Hide Phone Link in the Start menu'; Default = $false
+       Desc = 'Removes the phone panel next to the Start menu.'; Action = {
+        Set-Reg "$CU\Start\Companions\Microsoft.YourPhone_8wekyb3d8bbwe" 'IsEnabled' 0
+    }}
+    @{ Group = 'Appearance'; Text = 'Dark mode'; Default = $false
+       Desc = 'Dark theme for Windows and for apps that support it.'; Action = {
+        Set-Reg "$CU\Themes\Personalize" 'AppsUseLightTheme' 0
+        Set-Reg "$CU\Themes\Personalize" 'SystemUsesLightTheme' 0
+    }}
+    @{ Group = 'Appearance'; Text = 'Show seconds in the taskbar clock'; Default = $false
+       Desc = 'The clock then updates every second, which uses slightly more power.'; Action = {
+        Set-Reg $ADV 'ShowSecondsInSystemClock' 1
+    }}
+
+    @{ Group = 'File Explorer'; Text = 'Compact view'; Default = $true
+       Desc = 'Less space between files and folders, so more of them fit on the screen. Same as View > Compact view.'; Action = {
+        Set-Reg $ADV 'UseCompactMode' 1
+    }}
+    @{ Group = 'File Explorer'; Text = 'Show file name extensions'; Default = $true
+       Desc = 'Always shows .exe, .pdf, .jpg and so on, which also makes disguised files easier to spot.'; Action = {
         Set-Reg $ADV 'HideFileExt' 0
+    }}
+    @{ Group = 'File Explorer'; Text = 'Show hidden files'; Default = $true
+       Desc = 'Shows hidden files and folders. Protected system files stay hidden.'; Action = {
+        Set-Reg $ADV 'Hidden' 1
+    }}
+    @{ Group = 'File Explorer'; Text = 'Open to This PC'; Default = $true
+       Desc = 'New Explorer windows start with your drives instead of Home.'; Action = {
         Set-Reg $ADV 'LaunchTo' 1
+    }}
+    @{ Group = 'File Explorer'; Text = 'Classic context menu'; Default = $true
+       Desc = 'Full right-click menu without "Show more options".'; Action = {
+        New-RegKeyTracked 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+    }}
+    @{ Group = 'File Explorer'; Text = 'Hide Home and Gallery'; Default = $false
+       Desc = 'Removes both items from the left pane. This PC and your folders stay.'; Action = {
+        Set-Reg 'HKCU:\Software\Classes\CLSID\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}' 'System.IsPinnedToNameSpaceTree' 0
+        Set-Reg 'HKCU:\Software\Classes\CLSID\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}' 'System.IsPinnedToNameSpaceTree' 0
     }}
 
     @{ Group = 'Lock screen'; Text = 'Skip the lock screen'; Default = $true
@@ -418,36 +837,53 @@ $Tweaks = @(
         Set-Reg $p 'DCSettingIndex' 0
     }}
 
-    @{ Group = 'Graphics & displays'; Text = 'NVIDIA + multiple monitors: disable MPO'; Default = $false
-       Desc = 'Fixes black screens, flicker and driver crashes (0x116) with mixed refresh rates. Takes effect after restart.'; Action = {
+    @{ Group = 'Graphics & displays'; Text = 'Disable multi-plane overlay (MPO)'; Default = $false
+       Desc = 'Fixes black screens, flicker and driver crashes with several monitors or mixed refresh rates. For any graphics card.'; Action = {
         Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' 'OverlayTestMode' 5
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'DisableOverlays' 1
         Write-Log "   MPO disabled, takes effect after restart"
     }}
 
-    @{ Group = 'Performance'; Text = 'Ultimate Performance power plan'; Default = $true
-       Desc = 'CPU minimum 100 %, no core parking, no USB selective suspend. Drains laptop batteries faster.'; Action = {
-        $cur = (& powercfg /getactivescheme) -replace '.*:\s*([0-9a-fA-F\-]{36}).*', '$1'
-        Add-Change @{ Type = 'Power'; Guid = $cur.Trim() }
-        $out = & powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 2>$null
-        if ($out -match '([0-9a-fA-F\-]{36})') {
-            & powercfg /setactive $Matches[1] | Out-Null
-            Write-Log "   active plan: Ultimate Performance"
-            & powercfg -setacvalueindex scheme_current sub_processor PROCTHROTTLEMIN 100 2>$null | Out-Null
-            & powercfg -setacvalueindex scheme_current sub_processor CPMINCORES 100 2>$null | Out-Null
-            & powercfg -setacvalueindex scheme_current sub_disk DISKIDLE 0 2>$null | Out-Null
-            & powercfg -setacvalueindex scheme_current 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 2>$null | Out-Null
-            & powercfg /setactive scheme_current | Out-Null
-            Write-Log "   CPU min 100 %, core parking off, USB selective suspend off"
-        } else {
-            & powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>$null | Out-Null
-            Write-Log "   active plan: High Performance"
+    @{ Group = 'AMD'; Text = 'Disable the AMD user experience program'; Default = $true; Needs = 'Amd'
+       Desc = 'Stops the service that sends usage data to AMD. The driver and AMD Software keep working.'; Action = {
+        Disable-Svc 'AUEPLauncher'
+    }}
+    @{ Group = 'AMD'; Text = 'Disable ULPS on AMD graphics'; Default = $false; Needs = 'AmdGpu'
+       Desc = 'Keeps the card out of its deepest sleep state. Can fix black screens and wake-up problems, uses more power when idle.'; Action = {
+        foreach ($gpu in @($Hw.Gpus | Where-Object { $_.Vendor -eq 'AMD' -and $_.Key })) {
+            Set-Reg $gpu.Key 'EnableUlps' 0
+            if ((Get-RegText $gpu.Key 'EnableUlps_NA') -ne '') { Set-Reg $gpu.Key 'EnableUlps_NA' '0' 'String' }
         }
+    }}
+    @{ Group = 'AMD'; Text = 'Keep games on the 3D V-Cache cores'; Default = $true; Needs = 'DualX3D'; First = $true
+       Desc = 'For Ryzen X3D with two chiplets: Balanced power plan, 3D V-Cache service and Game Mode on. Needs Xbox Game Bar.'; Action = {
+        Set-BalancedPlan
+        if (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\amd3dvcacheSvc') { Set-Svc 'amd3dvcacheSvc' 2 }
+        else { Write-Log '   ! the 3D V-Cache service is missing, install the AMD chipset driver' }
+        Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
+    }}
+
+    @{ Group = 'Intel'; Text = 'Disable Intel telemetry'; Default = $true; Needs = 'Intel'
+       Desc = 'Stops the usage report services installed with Intel Driver & Support Assistant and Arc software.'; Action = {
+        Disable-Svc 'ESRV_SVC_QUEENCREEK'
+        Disable-Svc 'USER_ESRV_SVC_QUEENCREEK'
+        Disable-Svc 'SystemUsageReportSvc_QUEENCREEK'
+        Disable-Svc 'ESRV_SVC_WILLAMETTE'
+    }}
+    @{ Group = 'Intel'; Text = 'Lower idle power on Intel Arc cards'; Default = $false; Needs = 'IntelArc'
+       Desc = 'Sets PCI Express link power saving to maximum. ASPM also has to be enabled in the BIOS.'; Action = {
+        Set-PowerValue '501a4d13-42af-4429-9fd1-a8218c268e20' 'ee12f906-d277-404b-b6da-e5fa1a576df5' 2 'AC','DC'
+    }}
+
+    @{ Group = 'Performance'; Text = 'Ultimate Performance power plan'; Default = $false; Needs = 'NotDualX3D'; First = $true
+       Desc = 'CPU minimum 100 %, no core parking, no USB selective suspend. Uses more power and most PCs gain little.'; Action = {
+        Set-UltimatePlan
     }}
     @{ Group = 'Performance'; Text = 'Disable Game DVR background recording'; Default = $true
        Desc = 'Stops background capture in games. Game Mode stays on.'; Action = {
         Set-Reg 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0
         Set-Reg "$CU\GameDVR" 'AppCaptureEnabled' 0
-        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0
+        if (-not $Hw.DualX3D) { Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' 0 }
     }}
     @{ Group = 'Performance'; Text = 'Disable unneeded services'; Default = $true
        Desc = 'Error reporting, Maps, Fax, Retail Demo and Windows Media Player network sharing.'; Action = {
@@ -462,19 +898,18 @@ $Tweaks = @(
         Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' 'LetAppsRunInBackground' 2
         Set-Reg "$CU\BackgroundAccessApplications" 'GlobalUserDisabled' 1
     }}
-    @{ Group = 'Performance'; Text = 'Prioritize games and foreground apps'; Default = $true
-       Desc = 'Tunes the CPU, GPU and multimedia schedulers for games and keeps Game Mode on.'; Action = {
+    @{ Group = 'Performance'; Text = 'Prioritize games'; Default = $true
+       Desc = 'Tunes the GPU and multimedia schedulers for games and keeps Game Mode on.'; Action = {
         $mm = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile'
-        Set-Reg $mm 'SystemResponsiveness' 0
+        Set-Reg $mm 'SystemResponsiveness' 10
         Set-Reg $mm 'NetworkThrottlingIndex' 0xffffffff
         Set-Reg "$mm\Tasks\Games" 'GPU Priority' 8
         Set-Reg "$mm\Tasks\Games" 'Priority' 6
         Set-Reg "$mm\Tasks\Games" 'Scheduling Category' 'High' 'String'
         Set-Reg "$mm\Tasks\Games" 'SFIO Priority' 'High' 'String'
-        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl' 'Win32PrioritySeparation' 38
         Set-Reg 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
     }}
-    @{ Group = 'Performance'; Text = 'Hardware-accelerated GPU scheduling, no power throttling'; Default = $true
+    @{ Group = 'Performance'; Text = 'Hardware GPU scheduling, no power throttling'; Default = $true
        Desc = 'Needs a recent GPU and driver. Turn off if you get GPU driver crashes.'; Action = {
         Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode' 2
         Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling' 'PowerThrottlingOff' 1
@@ -499,6 +934,90 @@ $Tweaks = @(
         }
         Write-Log "   temporary files deleted (files in use skipped)"
     }}
+    @{ Group = 'Performance'; Text = 'Maximum CPU responsiveness on mains power'; Default = $false
+       Desc = 'Sets the energy preference of the active power plan to full performance. More heat and power use.'; Action = {
+        Set-PowerValue '54533251-82be-4824-96c1-47b60b740d00' '36687f9e-e3a5-4dbf-b1dc-15eb381c6863' 0 'AC'
+        Set-PowerValue '54533251-82be-4824-96c1-47b60b740d00' '36687f9e-e3a5-4dbf-b1dc-15eb381c6864' 0 'AC'
+    }}
+    @{ Group = 'Performance'; Text = 'Disable CPU turbo boost'; Default = $false
+       Desc = 'Runs the CPU at its base clock. Cooler and quieter, but clearly slower in games and heavy apps.'; Action = {
+        Set-PowerValue '54533251-82be-4824-96c1-47b60b740d00' 'be337238-0d82-4146-a960-4f3749d470c7' 0 'AC','DC'
+    }}
+    @{ Group = 'Performance'; Text = 'Disable Memory Integrity'; Default = $false
+       Desc = 'A bit more FPS in some games, but weaker protection against malicious drivers. Some anti-cheats require it on.'; Action = {
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled' 0
+    }}
+    @{ Group = 'Performance'; Text = 'Disable power saving on network adapters'; Default = $false
+       Desc = 'Can fix connections that drop when idle. The PC can no longer be woken over the network.'; Action = {
+        foreach ($k in Get-NetworkAdapterKeys) { Set-Reg $k 'PnPCapabilities' 24 }
+    }}
+
+    @{ Group = 'Games & input'; Text = 'Optimizations for windowed games'; Default = $true
+       Desc = 'Lower latency in windowed and borderless DirectX 10 and 11 games.'; Action = {
+        Set-DirectXOption 'SwapEffectUpgradeEnable' '1'
+    }}
+    @{ Group = 'Games & input'; Text = 'No Sticky Keys popup'; Default = $true
+       Desc = 'Pressing Shift five times no longer opens the Sticky Keys prompt.'; Action = {
+        Set-Reg 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags' '506' 'String'
+    }}
+    @{ Group = 'Games & input'; Text = 'Disable mouse acceleration'; Default = $false
+       Desc = 'The pointer moves the same distance no matter how fast you move the mouse.'; Action = {
+        Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseSpeed' '0' 'String'
+        Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold1' '0' 'String'
+        Set-Reg 'HKCU:\Control Panel\Mouse' 'MouseThreshold2' '0' 'String'
+    }}
+
+    @{ Group = 'System & updates'; Text = 'No automatic restart while signed in'; Default = $true
+       Desc = 'Updates still install, but Windows waits for you to restart.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoRebootWithLoggedOnUsers' 1
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' 'AUOptions' 4
+    }}
+    @{ Group = 'System & updates'; Text = 'Do not share updates with other PCs'; Default = $true
+       Desc = 'Turns off Delivery Optimization uploads. Updates come straight from Microsoft.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode' 0
+    }}
+    @{ Group = 'System & updates'; Text = 'No automatic apps from device makers'; Default = $true
+       Desc = 'Connecting a mouse, keyboard or headset no longer installs its vendor software.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Device Metadata' 'PreventDeviceMetadataFromNetwork' 1
+        Set-Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Device Installer' 'DisableCoInstallers' 1
+    }}
+    @{ Group = 'System & updates'; Text = 'No driver updates through Windows Update'; Default = $false
+       Desc = 'Drivers stay at the version you installed. You have to update them yourself.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'ExcludeWUDriversInQualityUpdate' 1
+    }}
+    @{ Group = 'System & updates'; Text = 'Disable Fast Startup'; Default = $false
+       Desc = 'Shut down turns the PC off completely. Fixes some shutdown and driver problems, starting takes a bit longer.'; Action = {
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled' 0
+    }}
+    @{ Group = 'System & updates'; Text = 'Disable hibernation'; Default = $false
+       Desc = 'Frees several GB on the system drive. Also turns off Fast Startup and hibernation on low battery.'; Action = {
+        Disable-Hibernation
+    }}
+    @{ Group = 'System & updates'; Text = 'No network in Modern Standby'; Default = $false; Needs = 'ModernStandby'
+       Desc = 'A sleeping laptop stays offline, so the battery lasts longer.'; Action = {
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings\f15576e8-98b7-4186-b944-eafa664402d9' 'ACSettingIndex' 0
+        Set-Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings\f15576e8-98b7-4186-b944-eafa664402d9' 'DCSettingIndex' 0
+    }}
+    @{ Group = 'System & updates'; Text = 'Turn off reserved storage'; Default = $false
+       Desc = 'Frees the few GB that Windows keeps for updates. Large updates may then need you to free up space first.'; Action = {
+        Disable-ReservedStorage
+    }}
+    @{ Group = 'System & updates'; Text = 'Block software installed by the motherboard'; Default = $false
+       Desc = 'Ignores programs stored in the firmware (WPBT), such as ASUS Armoury Crate or laptop anti-theft tools.'; Action = {
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' 'DisableWpbtExecution' 1
+    }}
+    @{ Group = 'System & updates'; Text = 'No automatic drive encryption'; Default = $false
+       Desc = 'Windows does not turn on device encryption by itself. Drives that are already encrypted stay encrypted.'; Action = {
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\BitLocker' 'PreventDeviceEncryption' 1
+    }}
+    @{ Group = 'System & updates'; Text = 'Detailed blue screen'; Default = $false
+       Desc = 'Shows the stop code parameters after a crash, which helps to find the cause.'; Action = {
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl' 'DisplayParameters' 1
+    }}
+    @{ Group = 'System & updates'; Text = 'Allow long file paths'; Default = $false
+       Desc = 'Apps that support it can use paths longer than 260 characters.'; Action = {
+        Set-Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 'LongPathsEnabled' 1
+    }}
 )
 
 $script:C = @{
@@ -506,27 +1025,28 @@ $script:C = @{
     Surface   = [System.Drawing.Color]::FromArgb(28, 28, 31)
     Card      = [System.Drawing.Color]::FromArgb(34, 34, 38)
     CardHover = [System.Drawing.Color]::FromArgb(44, 44, 50)
-    CardOn    = [System.Drawing.Color]::FromArgb(30, 42, 58)
     Border    = [System.Drawing.Color]::FromArgb(60, 60, 66)
     Fg        = [System.Drawing.Color]::FromArgb(236, 236, 240)
     Muted     = [System.Drawing.Color]::FromArgb(150, 150, 160)
+    Off       = [System.Drawing.Color]::FromArgb(110, 110, 120)
     Accent    = [System.Drawing.Color]::FromArgb(76, 160, 255)
     Button    = [System.Drawing.Color]::FromArgb(0, 103, 192)
     Warn      = [System.Drawing.Color]::FromArgb(255, 185, 60)
 }
 $fontUI    = New-Object System.Drawing.Font('Segoe UI', 10)
-$fontTitle = New-Object System.Drawing.Font('Segoe UI Semibold', 20)
+$fontTitle = New-Object System.Drawing.Font('Segoe UI Semibold', 16)
 $fontItem  = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
+$fontRow   = New-Object System.Drawing.Font('Segoe UI', 9.5)
 $fontDesc  = New-Object System.Drawing.Font('Segoe UI', 9)
 $fontGroup = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
-$fontBadge = New-Object System.Drawing.Font('Segoe UI Semibold', 7.5)
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Win11 Tweak'
 $form.ShowIcon = $false
-$form.Size = New-Object System.Drawing.Size(1000, 860)
-$form.MinimumSize = New-Object System.Drawing.Size(900, 640)
+$work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$form.MinimumSize = New-Object System.Drawing.Size(1000, 640)
 $form.StartPosition = 'CenterScreen'
+$form.Size = New-Object System.Drawing.Size([Math]::Min(1480, $work.Width), [Math]::Min(900, $work.Height))
 $form.BackColor = $C.Bg
 $form.ForeColor = $C.Fg
 $form.Font = $fontUI
@@ -562,21 +1082,30 @@ function New-Button([string]$Text, [string]$Kind = 'secondary', [int]$Width = 12
 
 $listHost = New-Object System.Windows.Forms.Panel
 $listHost.Dock = 'Fill'
-$listHost.Padding = New-Object System.Windows.Forms.Padding(24, 0, 12, 8)
+$listHost.Padding = New-Object System.Windows.Forms.Padding(24, 0, 8, 0)
 $listHost.BackColor = $C.Bg
 $form.Controls.Add($listHost)
 
-$script:List = New-Object System.Windows.Forms.FlowLayoutPanel
+$script:List = New-Object System.Windows.Forms.Panel
 $List.Dock = 'Fill'
-$List.FlowDirection = 'TopDown'
-$List.WrapContents = $false
 $List.AutoScroll = $true
 $List.BackColor = $C.Bg
 $listHost.Controls.Add($List)
 
+$Hint = 'Point at a tweak to see what it does.'
+$script:Info = New-Object System.Windows.Forms.Label
+$Info.Text = $Hint
+$Info.UseMnemonic = $false
+$Info.AutoEllipsis = $true
+$Info.Dock = 'Bottom'
+$Info.Height = 40
+$Info.Padding = New-Object System.Windows.Forms.Padding(22, 0, 24, 0)
+$Info.TextAlign = 'MiddleLeft'
+$form.Controls.Add($Info)
+
 $logHost = New-Object System.Windows.Forms.Panel
 $logHost.Dock = 'Bottom'
-$logHost.Height = 150
+$logHost.Height = 110
 $logHost.Padding = New-Object System.Windows.Forms.Padding(24, 0, 24, 12)
 $logHost.BackColor = $C.Bg
 $form.Controls.Add($logHost)
@@ -629,213 +1158,246 @@ $script:BtnRestore = New-Button 'Restore...' 'ghost' 110
 $script:BtnFolder  = New-Button 'Backups' 'ghost' 90
 foreach ($b in $BtnApply, $BtnQuick, $BtnRestore, $BtnFolder) { $actionFlow.Controls.Add($b) }
 
-$toolbar = New-Object System.Windows.Forms.Panel
-$toolbar.Dock = 'Top'
-$toolbar.Height = 52
-$toolbar.BackColor = $C.Bg
-$form.Controls.Add($toolbar)
-
-$script:Search = New-Object System.Windows.Forms.TextBox
-$Search.Location = New-Object System.Drawing.Point(24, 12)
-$Search.Width = 240
-$Search.BackColor = $C.Card
-$Search.ForeColor = $C.Fg
-$Search.BorderStyle = 'FixedSingle'
-$toolbar.Controls.Add($Search)
-
-$toolFlow = New-Object System.Windows.Forms.FlowLayoutPanel
-$toolFlow.FlowDirection = 'RightToLeft'
-$toolFlow.WrapContents = $false
-$toolFlow.Dock = 'Right'
-$toolFlow.Width = 580
-$toolFlow.Padding = New-Object System.Windows.Forms.Padding(0, 10, 24, 0)
-$toolFlow.BackColor = $C.Bg
-$toolbar.Controls.Add($toolFlow)
-
-$btnNone = New-Button 'Uncheck all' 'ghost' 110 30
-$btnAll  = New-Button 'Check all' 'ghost' 100 30
-$btnRec  = New-Button 'Recommended' 'ghost' 120 30
-$btnLic  = New-Button 'Activate Windows' 'secondary' 150 30
-foreach ($b in $btnNone, $btnAll, $btnRec, $btnLic) { $toolFlow.Controls.Add($b) }
-
 $header = New-Object System.Windows.Forms.Panel
 $header.Dock = 'Top'
-$header.Height = 86
+$header.Height = 80
 $header.BackColor = $C.Bg
 $form.Controls.Add($header)
+
+$headerLeft = New-Object System.Windows.Forms.Panel
+$headerLeft.Dock = 'Fill'
+$header.Controls.Add($headerLeft)
 
 $title = New-Object System.Windows.Forms.Label
 $title.Text = 'Win11 Tweak'
 $title.Font = $fontTitle
 $title.AutoSize = $true
-$title.Location = New-Object System.Drawing.Point(20, 12)
-$header.Controls.Add($title)
+$title.Location = New-Object System.Drawing.Point(20, 10)
+$headerLeft.Controls.Add($title)
 
-$sub = New-Object System.Windows.Forms.Label
-$sub.Text = 'Clean, fast and minimal Windows 11. Every change is journaled and can be reverted with Restore.'
-$sub.ForeColor = $C.Muted
-$sub.AutoSize = $true
-$sub.Location = New-Object System.Drawing.Point(24, 54)
-$header.Controls.Add($sub)
+$hwLabel = New-Object System.Windows.Forms.Label
+$hwLabel.Text = Get-HardwareSummary
+$hwLabel.UseMnemonic = $false
+$hwLabel.AutoEllipsis = $true
+$hwLabel.Font = $fontDesc
+$hwLabel.ForeColor = $C.Muted
+$hwLabel.SetBounds(24, 44, ($headerLeft.Width - 24), 20)
+$hwLabel.Anchor = 'Top,Left,Right'
+$headerLeft.Controls.Add($hwLabel)
 
-$script:Rows    = New-Object System.Collections.ArrayList
-$script:Headers = @{}
+$toolFlow = New-Object System.Windows.Forms.FlowLayoutPanel
+$toolFlow.FlowDirection = 'RightToLeft'
+$toolFlow.WrapContents = $false
+$toolFlow.Dock = 'Right'
+$toolFlow.Width = 780
+$toolFlow.Padding = New-Object System.Windows.Forms.Padding(0, 20, 24, 0)
+$toolFlow.BackColor = $C.Bg
+$header.Controls.Add($toolFlow)
 
-function Set-RowColor($row) {
-    $cb = $row.Tag
-    if ($row.ClientRectangle.Contains($row.PointToClient([System.Windows.Forms.Cursor]::Position))) {
-        $row.BackColor = $C.CardHover
-    } elseif ($cb.Checked) {
-        $row.BackColor = $C.CardOn
-    } else {
-        $row.BackColor = $C.Card
-    }
-}
+$btnNone = New-Button 'Uncheck all' 'ghost' 110 30
+$btnAll  = New-Button 'Check all' 'ghost' 100 30
+$btnRec  = New-Button 'Recommended' 'ghost' 120 30
+$btnLic  = New-Button 'Activate Windows' 'secondary' 150 30
+$script:Search = New-Object System.Windows.Forms.TextBox
+$Search.Width = 220
+$Search.Margin = New-Object System.Windows.Forms.Padding(0, 3, 4, 0)
+$Search.BackColor = $C.Card
+$Search.ForeColor = $C.Fg
+$Search.BorderStyle = 'FixedSingle'
+foreach ($ctl in $btnNone, $btnAll, $btnRec, $btnLic, $Search) { $toolFlow.Controls.Add($ctl) }
 
 function Update-Counts {
-    $total = $Rows.Count
-    $sel = @($Rows | Where-Object { $_.Check.Checked }).Count
-    $SelLabel.Text = "$sel of $total tweaks selected"
+    $usable = @($Rows | Where-Object { $_.Available })
+    $sel = @($usable | Where-Object { $_.Item.Checked }).Count
+    $SelLabel.Text = "$sel of $($usable.Count) tweaks selected"
     $BtnApply.Enabled = $sel -gt 0
     $BtnQuick.Enabled = $sel -gt 0
-    foreach ($g in $Headers.Keys) {
-        $inGroup = @($Rows | Where-Object { $_.Group -eq $g })
-        $on = @($inGroup | Where-Object { $_.Check.Checked }).Count
-        $Headers[$g].Count.Text = "$on / $($inGroup.Count)"
+    foreach ($c in $Cards) {
+        $open = @($c.Rows | Where-Object { $_.Available })
+        $c.Count.Text = if ($open.Count) { "$(@($open | Where-Object { $_.Item.Checked }).Count) / $($open.Count)" } else { '' }
     }
 }
 
-function Set-Checks([scriptblock]$Filter, [bool]$State) {
-    foreach ($r in $Rows) { if (& $Filter $r) { $r.Check.Checked = $State } }
+function Set-Checks($Items, [scriptblock]$State) {
+    $script:Updating = $true
+    foreach ($r in $Items) { if ($r.Shown -and $r.Available) { $r.Item.Checked = [bool](& $State $r) } }
+    $script:Updating = $false
+    Update-Counts
 }
 
-$hover = {
-    $row = if ($this -is [System.Windows.Forms.Panel]) { $this } else { $this.Parent }
-    Set-RowColor $row
+function Show-Info($r) {
+    $Info.Text = "$($r.Tweak.Text)$(if ($r.Missing) { " ($($r.Missing))" }): $($r.Tweak.Desc)"
 }
 
-$List.SuspendLayout()
-$lastGroup = ''
-foreach ($t in $Tweaks) {
-    if ($t.Group -ne $lastGroup) {
-        $lastGroup = $t.Group
-        $h = New-Object System.Windows.Forms.Panel
-        $h.Height = 40
-        $h.Width = 800
-        $h.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
-        $h.BackColor = $C.Bg
+function New-Row($t) {
+    $missing = Get-MissingReason $t.Needs
+    if ($missing) {
+        $item = New-Object System.Windows.Forms.Label
+        $item.ForeColor = $C.Off
+        $item.Padding = New-Object System.Windows.Forms.Padding(15, 0, 0, 0)
+        $item.TextAlign = 'MiddleLeft'
+    } else {
+        $item = New-Object System.Windows.Forms.CheckBox
+        $item.Checked = $t.Default
+        $item.Cursor = 'Hand'
+        $item.Add_CheckedChanged({ if (-not $Updating) { Update-Counts } })
+    }
+    $item.Text = $t.Text
+    $item.UseMnemonic = $false
+    $item.AutoEllipsis = $true
+    $item.Font = $fontRow
+    $item.BackColor = $C.Card
+    $row = [pscustomobject]@{ Item = $item; Group = $t.Group; Tweak = $t; Missing = $missing; Available = -not $missing; Shown = $true
+                              Kind = $(if ($missing) { 2 } elseif ($t.Default) { 0 } else { 1 })
+                              Search = ("$($t.Group) $($t.Text) $($t.Desc)").ToLower() }
+    $item.Tag = $row
+    $item.Add_Enter({ Show-Info $this.Tag })
+    $item.Add_MouseEnter({ $this.BackColor = $C.CardHover; Show-Info $this.Tag })
+    $item.Add_MouseLeave({ $this.BackColor = $C.Card })
+    return $row
+}
 
-        $hl = New-Object System.Windows.Forms.Label
-        $hl.Text = $t.Group.ToUpper()
-        $hl.Font = $fontGroup
-        $hl.ForeColor = $C.Accent
-        $hl.AutoSize = $true
-        $hl.Location = New-Object System.Drawing.Point(2, 16)
-        $h.Controls.Add($hl)
+function New-Card([string]$Group, $Items) {
+    $panel = New-Object System.Windows.Forms.Panel
+    $panel.Width = 330
+    $panel.BackColor = $C.Card
 
-        $hc = New-Object System.Windows.Forms.Label
-        $hc.Font = $fontDesc
-        $hc.ForeColor = $C.Muted
-        $hc.AutoSize = $true
-        $hc.Location = New-Object System.Drawing.Point(($hl.PreferredWidth + 12), 16)
-        $h.Controls.Add($hc)
+    $name = New-Object System.Windows.Forms.Label
+    $name.Text = $Group
+    $name.UseMnemonic = $false
+    $name.Font = $fontItem
+    $name.ForeColor = $C.Accent
+    $name.AutoSize = $true
+    $name.Location = New-Object System.Drawing.Point(10, 9)
+    $panel.Controls.Add($name)
 
-        foreach ($spec in @(@('None', 52, $false), @('All', 92, $true))) {
+    $count = New-Object System.Windows.Forms.Label
+    $count.Font = $fontDesc
+    $count.ForeColor = $C.Muted
+    $count.AutoSize = $true
+    $count.Location = New-Object System.Drawing.Point((14 + $name.PreferredWidth), 11)
+    $panel.Controls.Add($count)
+
+    if (@($Items | Where-Object { $_.Available }).Count) {
+        foreach ($spec in @(@('None', 284, { $false }), @('All', 254, { $true }))) {
             $lnk = New-Object System.Windows.Forms.LinkLabel
             $lnk.Text = $spec[0]
             $lnk.Font = $fontDesc
             $lnk.AutoSize = $true
-            $lnk.LinkColor = $C.Accent
+            $lnk.LinkColor = $C.Muted
             $lnk.ActiveLinkColor = $C.Fg
             $lnk.LinkBehavior = 'HoverUnderline'
-            $lnk.Location = New-Object System.Drawing.Point((800 - $spec[1]), 16)
+            $lnk.Location = New-Object System.Drawing.Point($spec[1], 11)
             $lnk.Anchor = 'Top,Right'
-            $lnk.Tag = @{ Group = $t.Group; State = $spec[2] }
-            $lnk.Add_LinkClicked({
-                $g = $this.Tag.Group
-                Set-Checks { param($r) $r.Group -eq $g } $this.Tag.State
-            })
-            $h.Controls.Add($lnk)
+            $lnk.Tag = @{ Items = $Items; State = $spec[2] }
+            $lnk.Add_LinkClicked({ Set-Checks $this.Tag.Items $this.Tag.State })
+            $panel.Controls.Add($lnk)
         }
-        $List.Controls.Add($h)
-        $Headers[$t.Group] = @{ Panel = $h; Count = $hc }
     }
 
-    $row = New-Object System.Windows.Forms.Panel
-    $row.Height = 58
-    $row.Width = 800
-    $row.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 6)
-    $row.BackColor = $C.Card
-    $row.Cursor = 'Hand'
-
-    $cb = New-Object System.Windows.Forms.CheckBox
-    $cb.Text = $t.Text
-    $cb.Font = $fontItem
-    $cb.ForeColor = $C.Fg
-    $cb.AutoSize = $true
-    $cb.Location = New-Object System.Drawing.Point(14, 8)
-    $cb.Checked = $t.Default
-    $cb.Cursor = 'Hand'
-    $row.Controls.Add($cb)
-    $row.Tag = $cb
-
-    $desc = New-Object System.Windows.Forms.Label
-    $desc.Text = $t.Desc
-    $desc.Font = $fontDesc
-    $desc.ForeColor = $C.Muted
-    $desc.AutoSize = $true
-    $desc.Location = New-Object System.Drawing.Point(32, 32)
-    $desc.Tag = $cb
-    $row.Controls.Add($desc)
-
-    if (-not $t.Default) {
-        $badge = New-Object System.Windows.Forms.Label
-        $badge.Text = 'OPTIONAL'
-        $badge.Font = $fontBadge
-        $badge.ForeColor = $C.Warn
-        $badge.AutoSize = $true
-        $badge.Location = New-Object System.Drawing.Point((800 - $badge.PreferredWidth - 16), 11)
-        $badge.Anchor = 'Top,Right'
-        $badge.Tag = $cb
-        $row.Controls.Add($badge)
-        $badge.Add_Click({ $this.Tag.Checked = -not $this.Tag.Checked })
-        $badge.Add_MouseEnter($hover); $badge.Add_MouseLeave($hover)
+    $captions = @($null)
+    foreach ($spec in @(@('Optional', $C.Warn), @('Not for this PC', $C.Muted))) {
+        $cap = New-Object System.Windows.Forms.Label
+        $cap.Text = $spec[0]
+        $cap.Font = $fontGroup
+        $cap.ForeColor = $spec[1]
+        $cap.TextAlign = 'BottomLeft'
+        $panel.Controls.Add($cap)
+        $captions += $cap
     }
+    foreach ($r in $Items) { $panel.Controls.Add($r.Item) }
+    return [pscustomobject]@{ Panel = $panel; Count = $count; Captions = $captions; Rows = $Items; Height = 0; Column = 0 }
+}
 
-    $row.Add_Click({ $this.Tag.Checked = -not $this.Tag.Checked })
-    $desc.Add_Click({ $this.Tag.Checked = -not $this.Tag.Checked })
-    foreach ($ctl in $row, $cb, $desc) { $ctl.Add_MouseEnter($hover); $ctl.Add_MouseLeave($hover) }
-    $cb.Add_CheckedChanged({ Set-RowColor $this.Parent; Update-Counts })
+function Set-CardSize($Card, [int]$Width) {
+    $top = 34
+    foreach ($kind in 0..2) {
+        $items = @($Card.Rows | Where-Object { $_.Kind -eq $kind -and $_.Shown })
+        $caption = $Card.Captions[$kind]
+        if ($caption) {
+            $caption.Visible = $items.Count -gt 0
+            $caption.SetBounds(10, $top, ($Width - 20), 22)
+            if ($items.Count) { $top += 24 }
+        }
+        foreach ($r in $items) {
+            $r.Item.SetBounds(12, $top, ($Width - 20), 24)
+            $top += 24
+        }
+    }
+    foreach ($r in $Card.Rows) { $r.Item.Visible = $r.Shown }
+    $Card.Height = $top + 8
+}
 
-    $List.Controls.Add($row)
-    [void]$Rows.Add([pscustomobject]@{ Row = $row; Check = $cb; Group = $t.Group; Tweak = $t
-                                       Search = ("$($t.Group) $($t.Text) $($t.Desc)").ToLower() })
-    Set-RowColor $row
+function Split-Cards($Items, [int]$Limit, [int]$Gap) {
+    $column = 0
+    $used = 0
+    foreach ($c in $Items) {
+        if ($used -gt 0 -and $used + $c.Height -gt $Limit) {
+            $column++
+            $used = 0
+        }
+        $c.Column = $column
+        $used += $c.Height + $Gap
+    }
+    return $column + 1
+}
+
+function Update-Layout {
+    $gap = 12
+    $width = $List.Width - [System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth - 8
+    if ($width -lt 200) { return }
+    $columns = [int][Math]::Max(1, [Math]::Floor(($width + $gap) / (330 + $gap)))
+    $cardWidth = [int][Math]::Floor(($width - $gap * ($columns - 1)) / $columns)
+
+    $List.SuspendLayout()
+    $shown = @()
+    $limit = 0
+    foreach ($c in $Cards) {
+        $visible = [bool]@($c.Rows | Where-Object { $_.Shown }).Count
+        $c.Panel.Visible = $visible
+        if (-not $visible) { continue }
+        Set-CardSize $c $cardWidth
+        $limit = [Math]::Max($limit, $c.Height)
+        $shown += $c
+    }
+    while ((Split-Cards $shown $limit $gap) -gt $columns) { $limit += 8 }
+
+    $scroll = $List.AutoScrollPosition
+    $top = 0
+    $last = 0
+    foreach ($c in $shown) {
+        if ($c.Column -ne $last) { $top = 0; $last = $c.Column }
+        $c.Panel.SetBounds(($scroll.X + $c.Column * ($cardWidth + $gap)), ($scroll.Y + $top), $cardWidth, $c.Height)
+        $top += $c.Height + $gap
+    }
+    $List.ResumeLayout()
+    if ($List.HorizontalScroll.Visible) { $List.PerformLayout() }
+}
+
+$script:Rows  = New-Object System.Collections.ArrayList
+$script:Cards = New-Object System.Collections.ArrayList
+$List.SuspendLayout()
+foreach ($t in $Tweaks) { [void]$Rows.Add((New-Row $t)) }
+foreach ($g in @($Tweaks | ForEach-Object { $_.Group } | Select-Object -Unique)) {
+    $items = @(foreach ($kind in 0..2) { $Rows | Where-Object { $_.Group -eq $g -and $_.Kind -eq $kind } })
+    $card = New-Card $g $items
+    [void]$Cards.Add($card)
+    $List.Controls.Add($card.Panel)
 }
 $List.ResumeLayout()
-
-function Resize-Rows {
-    $w = $List.ClientSize.Width - 14
-    if ($w -lt 300) { return }
-    $List.SuspendLayout()
-    foreach ($ctl in $List.Controls) { $ctl.Width = $w }
-    $List.ResumeLayout()
-}
-$List.Add_Resize({ Resize-Rows })
+$List.Add_Resize({ Update-Layout })
 
 $Search.Add_TextChanged({
-    $q = $Search.Text.Trim().ToLower()
-    $List.SuspendLayout()
-    foreach ($r in $Rows) { $r.Row.Visible = (-not $q) -or $r.Search.Contains($q) }
-    foreach ($g in $Headers.Keys) {
-        $Headers[$g].Panel.Visible = [bool](@($Rows | Where-Object { $_.Group -eq $g -and $_.Row.Visible }).Count)
-    }
-    $List.ResumeLayout()
+    $query = $Search.Text.Trim().ToLower()
+    foreach ($r in $Rows) { $r.Shown = $r.Search.Contains($query) }
+    $List.AutoScrollPosition = [System.Drawing.Point]::Empty
+    Update-Layout
+    $Info.Text = if (@($Rows | Where-Object { $_.Shown }).Count) { $Hint } else { 'No tweaks found.' }
 })
 
-$btnAll.Add_Click({  Set-Checks { param($r) $r.Row.Visible } $true })
-$btnNone.Add_Click({ Set-Checks { param($r) $r.Row.Visible } $false })
-$btnRec.Add_Click({  foreach ($r in $Rows) { $r.Check.Checked = [bool]$r.Tweak.Default } })
+$btnAll.Add_Click({  Set-Checks $Rows { $true } })
+$btnNone.Add_Click({ Set-Checks $Rows { $false } })
+$btnRec.Add_Click({  Set-Checks $Rows { param($r) $r.Tweak.Default } })
 
 $BtnFolder.Add_Click({
     New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null
@@ -843,7 +1405,7 @@ $BtnFolder.Add_Click({
 })
 
 function Invoke-Tweaks([bool]$WithBackup) {
-    $selected = @($Rows | Where-Object { $_.Check.Checked })
+    $selected = @($Rows | Where-Object { $_.Item.Checked })
     if (-not $selected.Count) { return }
     if ($WithBackup) {
         $r = [System.Windows.Forms.MessageBox]::Show(
@@ -872,9 +1434,10 @@ function Invoke-Tweaks([bool]$WithBackup) {
             New-Session
         }
         Write-Log '=== APPLYING TWEAKS'
-        foreach ($s in $selected) {
+        $ordered = @($selected | Where-Object { $_.Tweak.First }) + @($selected | Where-Object { -not $_.Tweak.First })
+        foreach ($s in $ordered) {
             Write-Log "> [$($s.Group)] $($s.Tweak.Text)"
-            try { & $s.Tweak.Action } catch { Write-Log "   ! $($_.Exception.Message)" }
+            try { & $s.Tweak.Action } catch { Write-Log "   ! $(Get-ErrorText $_)" }
         }
         Restart-Explorer
         Write-Log "=== DONE. Change journal: $script:Session"
@@ -964,8 +1527,9 @@ $form.Add_Shown({
     $dark = 1
     [void][W11Native]::DwmSetWindowAttribute($form.Handle, 20, [ref]$dark, 4)
     [void][W11Native]::SendMessage($Search.Handle, 0x1501, [IntPtr]1, 'Search tweaks...')
-    Resize-Rows
-    $List.Focus()
+    foreach ($ctl in $List, $LogBox) { [void][W11Native]::SetWindowTheme($ctl.Handle, 'DarkMode_Explorer', [NullString]::Value) }
+    Update-Layout
+    [void]$List.Focus()
 })
 
 Update-Counts

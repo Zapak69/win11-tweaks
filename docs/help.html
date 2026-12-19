@@ -59,7 +59,7 @@
     </section>
     <section id="limits">
       <h2>What can't be undone</h2>
-      <p class="intro">Removed apps and deleted temporary files. You can reinstall the apps from the Microsoft Store.</p>
+      <p class="intro">Removed apps and deleted temporary files. You can reinstall the apps from the Microsoft Store and OneDrive from <a href="https://onedrive.com/download">onedrive.com/download</a>.</p>
     </section>
     <section id="problems">
       <h2>Common problems</h2>
@@ -70,10 +70,14 @@
         <dd>The tool needs administrator rights. Run the command again and confirm the prompt.</dd>
         <dt>Some changes are not visible</dt>
         <dd>Restart your PC. Some tweaks only take effect after a restart.</dd>
-        <dt>Firefox says it is managed by your organization</dt>
-        <dd>That is expected. The Firefox tweak uses official Firefox policies. Use <b>Restore...</b> to remove them.</dd>
+        <dt>Some tweaks are greyed out</dt>
+        <dd>They are for other hardware. Point at the tweak to see which, for example <b>AMD GPU only</b>. The processor and graphics card found in your PC are shown under the app name.</dd>
+        <dt>OneDrive was not uninstalled</dt>
+        <dd>The tweak is skipped when OneDrive backs up your Desktop, Documents or another personal folder. Turn the backup off in the OneDrive settings first, then run the tweak again. Files that are only online stay at onedrive.com.</dd>
+        <dt>Firefox or Edge says it is managed by your organization</dt>
+        <dd>That is expected. The Firefox and Edge tweaks use official browser policies. Use <b>Restore...</b> to remove them.</dd>
         <dt>GPU driver crashes</dt>
-        <dd>Undo the run, then apply again with <b>Hardware-accelerated GPU scheduling</b> unchecked. For black screens or flicker with NVIDIA and several monitors, try the optional <b>disable MPO</b> tweak.</dd>
+        <dd>Undo the run, then apply again with <b>Hardware GPU scheduling</b> unchecked. For black screens or flicker with several monitors, try the optional <b>Disable multi-plane overlay (MPO)</b> tweak.</dd>
         <dt>Something else</dt>
         <dd><a href="https://github.com/Zapak69/win11-tweaks/issues">Open an issue on GitHub</a>.</dd>
       </dl>

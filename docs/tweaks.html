@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tweaks - Win11 Tweak</title>
-<meta name="description" content="All 31 Windows 11 tweaks in Win11 Tweak, what each one does, and which are on by default.">
+<meta name="description" content="All 77 Windows 11 tweaks in Win11 Tweak, what each one does, and which are on by default.">
 <meta name="theme-color" content="#131315">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
@@ -24,7 +24,7 @@
 <main class="wrap">
 <div class="head">
   <h1>Tweaks</h1>
-  <p class="lead">All 31 tweaks and what they do. The ones marked <span class="off">optional</span> start unchecked in the app, the rest are preselected.</p>
+  <p class="lead">All 77 tweaks and what they do. The ones marked <span class="off">optional</span> start unchecked in the app, the rest are preselected. The app detects your processor and graphics card and turns off tweaks for <span class="hw">other hardware</span>.</p>
 </div>
 <div class="filters" hidden>
   <input type="search" id="q" placeholder="Search tweaks" aria-label="Search tweaks" autocomplete="off">
@@ -37,13 +37,19 @@
 <div class="cols">
   <nav class="side" aria-label="Tweak groups">
     <ul>
-      <li><a href="#bloatware">Bloatware <span>5</span></a></li>
-      <li><a href="#privacy">Privacy <span>2</span></a></li>
+      <li><a href="#bloatware">Bloatware <span>7</span></a></li>
+      <li><a href="#privacy">Privacy <span>6</span></a></li>
+      <li><a href="#edge-ai">Edge &amp; AI <span>5</span></a></li>
       <li><a href="#firefox">Firefox <span>1</span></a></li>
-      <li><a href="#appearance">Appearance <span>6</span></a></li>
+      <li><a href="#appearance">Appearance <span>11</span></a></li>
+      <li><a href="#file-explorer">File Explorer <span>6</span></a></li>
       <li><a href="#lock-screen">Lock screen <span>6</span></a></li>
       <li><a href="#graphics-displays">Graphics &amp; displays <span>1</span></a></li>
-      <li><a href="#performance">Performance <span>10</span></a></li>
+      <li><a href="#amd">AMD <span>3</span></a></li>
+      <li><a href="#intel">Intel <span>2</span></a></li>
+      <li><a href="#performance">Performance <span>14</span></a></li>
+      <li><a href="#games-input">Games &amp; input <span>3</span></a></li>
+      <li><a href="#system-updates">System &amp; updates <span>12</span></a></li>
     </ul>
   </nav>
   <div>
@@ -51,10 +57,12 @@
       <h2>Bloatware</h2>
       <ul>
         <li data-off="0"><h3>Remove preinstalled apps</h3><p>Bing News/Weather, Clipchamp, Teams, Solitaire, Spotify, Office Hub, Phone Link, promoted games and more.</p></li>
-        <li data-off="1"><h3>Remove Xbox apps <span class="off">optional</span></h3><p>Not recommended if you play through Game Pass or use the Xbox Game Bar.</p></li>
         <li data-off="0"><h3>Fix "ms-gamebar" popup without Game Bar</h3><p>Stops the "get an app to open this ms-gamebar link" window when a controller connects. Skipped if Game Bar is installed.</p></li>
         <li data-off="0"><h3>Disable Copilot, Recall and Widgets</h3><p>Removes the Copilot app, blocks Recall snapshots and turns off the Widgets board.</p></li>
         <li data-off="0"><h3>Disable ads, tips and suggested apps</h3><p>No Start menu ads, "suggestions", silent app installs, welcome screens or advertising ID.</p></li>
+        <li data-off="0"><h3>No Microsoft 365 ads in Settings</h3><p>Removes the Microsoft 365 and account offers from the Settings home page.</p></li>
+        <li data-off="1"><h3>Remove Xbox apps <span class="off">optional</span> <span class="hw">Not for dual-CCD Ryzen X3D</span></h3><p>Not recommended if you play through Game Pass or use the Xbox Game Bar.</p></li>
+        <li data-off="1"><h3>Uninstall OneDrive <span class="off">optional</span></h3><p>Removes the app and its entry in Explorer. Files in your OneDrive folder stay. Skipped if it backs up your Desktop or Documents.</p></li>
       </ul>
     </section>
     <section class="group" id="privacy">
@@ -62,12 +70,26 @@
       <ul>
         <li data-off="0"><h3>Disable telemetry and activity history</h3><p>Minimum diagnostic data, no activity history, feedback prompts or typing data. Stops the DiagTrack service.</p></li>
         <li data-off="0"><h3>Disable Bing web results in Start search</h3><p>Start menu search only finds local apps, files and settings.</p></li>
+        <li data-off="0"><h3>Disable speech, typing and app launch tracking</h3><p>No online speech recognition (voice typing uses it), no inking and typing data, no list of most used apps.</p></li>
+        <li data-off="0"><h3>Disable telemetry scheduled tasks</h3><p>Turns off the Customer Experience, Compatibility Appraiser, Feedback and Autochk data collection tasks.</p></li>
+        <li data-off="1"><h3>Turn off location services <span class="off">optional</span></h3><p>Apps and Windows cannot see your location. Maps, weather and automatic time zone stop using it.</p></li>
+        <li data-off="1"><h3>Turn off Find My Device <span class="off">optional</span></h3><p>The PC no longer reports its location to your Microsoft account. You cannot locate it if it gets lost.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="edge-ai">
+      <h2>Edge &amp; AI</h2>
+      <ul>
+        <li data-off="0"><h3>Disable Edge ads, news and shopping offers</h3><p>No news feed, sponsored links, shopping assistant or rewards. Edge will say it is "managed by your organization".</p></li>
+        <li data-off="0"><h3>Stop Edge from running in the background</h3><p>No startup boost and no background processes after you close the browser.</p></li>
+        <li data-off="0"><h3>Disable Copilot and AI in Edge</h3><p>Removes the sidebar with Copilot, page reading, AI history search, AI themes and writing help.</p></li>
+        <li data-off="0"><h3>Start the Windows AI service only on demand</h3><p>The AI Fabric service no longer starts with Windows. Apps that need it can still start it.</p></li>
+        <li data-off="1"><h3>Disable AI in Paint and Notepad <span class="off">optional</span></h3><p>Removes Cocreator, generative fill and erase, background removal and the Notepad writing tools.</p></li>
       </ul>
     </section>
     <section class="group" id="firefox">
       <h2>Firefox</h2>
       <ul>
-        <li data-off="0"><h3>Disable Firefox telemetry, studies, Pocket and sponsored content</h3><p>Set through official Firefox policies (see about:policies). Firefox will say it is "managed by your organization".</p></li>
+        <li data-off="0"><h3>Disable Firefox telemetry and sponsored content</h3><p>Set through official Firefox policies (see about:policies). Firefox will say it is "managed by your organization".</p></li>
       </ul>
     </section>
     <section class="group" id="appearance">
@@ -77,8 +99,24 @@
         <li data-off="0"><h3>Disable transparency</h3><p>Solid taskbar, Start menu and window backgrounds.</p></li>
         <li data-off="0"><h3>Instant menus and faster startup apps</h3><p>Removes the menu show delay and the delay before startup apps launch after sign-in.</p></li>
         <li data-off="0"><h3>Clean taskbar</h3><p>Search shown as an icon; hides the Task View and Chat buttons.</p></li>
+        <li data-off="0"><h3>End task in the taskbar menu</h3><p>Right-click a taskbar icon to close a frozen app without opening Task Manager.</p></li>
         <li data-off="1"><h3>Left-align the taskbar <span class="off">optional</span></h3><p>Start button in the corner, like Windows 10.</p></li>
-        <li data-off="0"><h3>Explorer: classic context menu, file extensions, open to This PC</h3><p>Full right-click menu without "Show more options" and file extensions always visible.</p></li>
+        <li data-off="1"><h3>Taskbar click opens the last active window <span class="off">optional</span></h3><p>For apps with several windows. Click again to switch to the next one, hover to see them all.</p></li>
+        <li data-off="1"><h3>Hide Recommended in the Start menu <span class="off">optional</span></h3><p>Removes the section with recent files and suggestions. Some Windows builds ignore this setting.</p></li>
+        <li data-off="1"><h3>Hide Phone Link in the Start menu <span class="off">optional</span></h3><p>Removes the phone panel next to the Start menu.</p></li>
+        <li data-off="1"><h3>Dark mode <span class="off">optional</span></h3><p>Dark theme for Windows and for apps that support it.</p></li>
+        <li data-off="1"><h3>Show seconds in the taskbar clock <span class="off">optional</span></h3><p>The clock then updates every second, which uses slightly more power.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="file-explorer">
+      <h2>File Explorer</h2>
+      <ul>
+        <li data-off="0"><h3>Compact view</h3><p>Less space between files and folders, so more of them fit on the screen. Same as View &gt; Compact view.</p></li>
+        <li data-off="0"><h3>Show file name extensions</h3><p>Always shows .exe, .pdf, .jpg and so on, which also makes disguised files easier to spot.</p></li>
+        <li data-off="0"><h3>Show hidden files</h3><p>Shows hidden files and folders. Protected system files stay hidden.</p></li>
+        <li data-off="0"><h3>Open to This PC</h3><p>New Explorer windows start with your drives instead of Home.</p></li>
+        <li data-off="0"><h3>Classic context menu</h3><p>Full right-click menu without "Show more options".</p></li>
+        <li data-off="1"><h3>Hide Home and Gallery <span class="off">optional</span></h3><p>Removes both items from the left pane. This PC and your folders stay.</p></li>
       </ul>
     </section>
     <section class="group" id="lock-screen">
@@ -95,22 +133,66 @@
     <section class="group" id="graphics-displays">
       <h2>Graphics &amp; displays</h2>
       <ul>
-        <li data-off="1"><h3>NVIDIA + multiple monitors: disable MPO <span class="off">optional</span></h3><p>Fixes black screens, flicker and driver crashes (0x116) with mixed refresh rates. Takes effect after restart.</p></li>
+        <li data-off="1"><h3>Disable multi-plane overlay (MPO) <span class="off">optional</span></h3><p>Fixes black screens, flicker and driver crashes with several monitors or mixed refresh rates. For any graphics card.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="amd">
+      <h2>AMD</h2>
+      <ul>
+        <li data-off="0"><h3>Disable the AMD user experience program <span class="hw">AMD only</span></h3><p>Stops the service that sends usage data to AMD. The driver and AMD Software keep working.</p></li>
+        <li data-off="0"><h3>Keep games on the 3D V-Cache cores <span class="hw">Dual-CCD Ryzen X3D only</span></h3><p>For Ryzen X3D with two chiplets: Balanced power plan, 3D V-Cache service and Game Mode on. Needs Xbox Game Bar.</p></li>
+        <li data-off="1"><h3>Disable ULPS on AMD graphics <span class="off">optional</span> <span class="hw">AMD GPU only</span></h3><p>Keeps the card out of its deepest sleep state. Can fix black screens and wake-up problems, uses more power when idle.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="intel">
+      <h2>Intel</h2>
+      <ul>
+        <li data-off="0"><h3>Disable Intel telemetry <span class="hw">Intel only</span></h3><p>Stops the usage report services installed with Intel Driver &amp; Support Assistant and Arc software.</p></li>
+        <li data-off="1"><h3>Lower idle power on Intel Arc cards <span class="off">optional</span> <span class="hw">Intel Arc card only</span></h3><p>Sets PCI Express link power saving to maximum. ASPM also has to be enabled in the BIOS.</p></li>
       </ul>
     </section>
     <section class="group" id="performance">
       <h2>Performance</h2>
       <ul>
-        <li data-off="0"><h3>Ultimate Performance power plan</h3><p>CPU minimum 100 %, no core parking, no USB selective suspend. Drains laptop batteries faster.</p></li>
         <li data-off="0"><h3>Disable Game DVR background recording</h3><p>Stops background capture in games. Game Mode stays on.</p></li>
         <li data-off="0"><h3>Disable unneeded services</h3><p>Error reporting, Maps, Fax, Retail Demo and Windows Media Player network sharing.</p></li>
-        <li data-off="1"><h3>Block Store apps from running in the background <span class="off">optional</span></h3><p>Saves resources, but notifications from those apps may arrive late.</p></li>
-        <li data-off="0"><h3>Prioritize games and foreground apps</h3><p>Tunes the CPU, GPU and multimedia schedulers for games and keeps Game Mode on.</p></li>
-        <li data-off="0"><h3>Hardware-accelerated GPU scheduling, no power throttling</h3><p>Needs a recent GPU and driver. Turn off if you get GPU driver crashes.</p></li>
+        <li data-off="0"><h3>Prioritize games</h3><p>Tunes the GPU and multimedia schedulers for games and keeps Game Mode on.</p></li>
+        <li data-off="0"><h3>Hardware GPU scheduling, no power throttling</h3><p>Needs a recent GPU and driver. Turn off if you get GPU driver crashes.</p></li>
         <li data-off="0"><h3>Faster file system</h3><p>Stops NTFS from writing a "last accessed" timestamp on every file read.</p></li>
+        <li data-off="0"><h3>Clean temporary files</h3><p>Empties the user and Windows TEMP folders. Files in use are skipped.</p></li>
+        <li data-off="1"><h3>Ultimate Performance power plan <span class="off">optional</span> <span class="hw">Not for dual-CCD Ryzen X3D</span></h3><p>CPU minimum 100 %, no core parking, no USB selective suspend. Uses more power and most PCs gain little.</p></li>
+        <li data-off="1"><h3>Block Store apps from running in the background <span class="off">optional</span></h3><p>Saves resources, but notifications from those apps may arrive late.</p></li>
         <li data-off="1"><h3>Disable SysMain (Superfetch) <span class="off">optional</span></h3><p>Only for PCs with SSDs only; on hard drives it slows app launches.</p></li>
         <li data-off="1"><h3>Disable search indexing <span class="off">optional</span></h3><p>Less disk activity, but file search becomes slower.</p></li>
-        <li data-off="0"><h3>Clean temporary files</h3><p>Empties the user and Windows TEMP folders. Files in use are skipped.</p></li>
+        <li data-off="1"><h3>Maximum CPU responsiveness on mains power <span class="off">optional</span></h3><p>Sets the energy preference of the active power plan to full performance. More heat and power use.</p></li>
+        <li data-off="1"><h3>Disable CPU turbo boost <span class="off">optional</span></h3><p>Runs the CPU at its base clock. Cooler and quieter, but clearly slower in games and heavy apps.</p></li>
+        <li data-off="1"><h3>Disable Memory Integrity <span class="off">optional</span></h3><p>A bit more FPS in some games, but weaker protection against malicious drivers. Some anti-cheats require it on.</p></li>
+        <li data-off="1"><h3>Disable power saving on network adapters <span class="off">optional</span></h3><p>Can fix connections that drop when idle. The PC can no longer be woken over the network.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="games-input">
+      <h2>Games &amp; input</h2>
+      <ul>
+        <li data-off="0"><h3>Optimizations for windowed games</h3><p>Lower latency in windowed and borderless DirectX 10 and 11 games.</p></li>
+        <li data-off="0"><h3>No Sticky Keys popup</h3><p>Pressing Shift five times no longer opens the Sticky Keys prompt.</p></li>
+        <li data-off="1"><h3>Disable mouse acceleration <span class="off">optional</span></h3><p>The pointer moves the same distance no matter how fast you move the mouse.</p></li>
+      </ul>
+    </section>
+    <section class="group" id="system-updates">
+      <h2>System &amp; updates</h2>
+      <ul>
+        <li data-off="0"><h3>No automatic restart while signed in</h3><p>Updates still install, but Windows waits for you to restart.</p></li>
+        <li data-off="0"><h3>Do not share updates with other PCs</h3><p>Turns off Delivery Optimization uploads. Updates come straight from Microsoft.</p></li>
+        <li data-off="0"><h3>No automatic apps from device makers</h3><p>Connecting a mouse, keyboard or headset no longer installs its vendor software.</p></li>
+        <li data-off="1"><h3>No driver updates through Windows Update <span class="off">optional</span></h3><p>Drivers stay at the version you installed. You have to update them yourself.</p></li>
+        <li data-off="1"><h3>Disable Fast Startup <span class="off">optional</span></h3><p>Shut down turns the PC off completely. Fixes some shutdown and driver problems, starting takes a bit longer.</p></li>
+        <li data-off="1"><h3>Disable hibernation <span class="off">optional</span></h3><p>Frees several GB on the system drive. Also turns off Fast Startup and hibernation on low battery.</p></li>
+        <li data-off="1"><h3>No network in Modern Standby <span class="off">optional</span> <span class="hw">Modern Standby only</span></h3><p>A sleeping laptop stays offline, so the battery lasts longer.</p></li>
+        <li data-off="1"><h3>Turn off reserved storage <span class="off">optional</span></h3><p>Frees the few GB that Windows keeps for updates. Large updates may then need you to free up space first.</p></li>
+        <li data-off="1"><h3>Block software installed by the motherboard <span class="off">optional</span></h3><p>Ignores programs stored in the firmware (WPBT), such as ASUS Armoury Crate or laptop anti-theft tools.</p></li>
+        <li data-off="1"><h3>No automatic drive encryption <span class="off">optional</span></h3><p>Windows does not turn on device encryption by itself. Drives that are already encrypted stay encrypted.</p></li>
+        <li data-off="1"><h3>Detailed blue screen <span class="off">optional</span></h3><p>Shows the stop code parameters after a crash, which helps to find the cause.</p></li>
+        <li data-off="1"><h3>Allow long file paths <span class="off">optional</span></h3><p>Apps that support it can use paths longer than 260 characters.</p></li>
       </ul>
     </section>
     <p class="empty" hidden>No tweaks match. <button type="button" class="linkish" id="clear">Clear the search</button></p>

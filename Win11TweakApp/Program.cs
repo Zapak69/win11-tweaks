@@ -9,6 +9,7 @@ namespace Win11Tweak
         [STAThread]
         static void Main()
         {
+            Messages.UseEnglish();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -22,13 +23,13 @@ namespace Win11Tweak
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                Application.Run(new MainForm());
+                Application.Run(new MainForm(Hardware.Detect()));
             }
         }
 
         static void ShowError(Exception ex)
         {
-            MessageBox.Show("Unexpected error:\n\n" + ex.Message, "Win11 Tweak",
+            MessageBox.Show("Unexpected error:\n\n" + Messages.Describe(ex), "Win11 Tweak",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

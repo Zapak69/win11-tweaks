@@ -13,15 +13,16 @@ namespace Win11Tweak
     public class MainForm : Form
     {
         const string AppName = "Win11 Tweak";
+        const string Hint = "Point at a tweak to see what it does.";
 
         static readonly Color Bg = Color.FromArgb(19, 19, 21);
         static readonly Color Surface = Color.FromArgb(28, 28, 31);
-        static readonly Color Card = Color.FromArgb(34, 34, 38);
+        static readonly Color CardBg = Color.FromArgb(34, 34, 38);
         static readonly Color CardHover = Color.FromArgb(44, 44, 50);
-        static readonly Color CardOn = Color.FromArgb(30, 42, 58);
         static readonly Color Border = Color.FromArgb(60, 60, 66);
         static readonly Color Fg = Color.FromArgb(236, 236, 240);
         static readonly Color Muted = Color.FromArgb(150, 150, 160);
+        static readonly Color Off = Color.FromArgb(110, 110, 120);
         static readonly Color Accent = Color.FromArgb(76, 160, 255);
         static readonly Color ButtonBlue = Color.FromArgb(0, 103, 192);
         static readonly Color Warn = Color.FromArgb(255, 185, 60);
@@ -31,16 +32,27 @@ namespace Win11Tweak
         class Row
         {
             public Tweak Tweak;
-            public Panel Panel;
-            public CheckBox Check;
+            public string Missing;
+            public Control Item;
             public string SearchText;
             public bool Shown = true;
+
+            public bool Available => Missing == null;
+            public int Kind => !Available ? 2 : Tweak.Default ? 0 : 1;
+
+            public bool Checked
+            {
+                get => Item is CheckBox check && check.Checked;
+                set { if (Item is CheckBox check) check.Checked = value; }
+            }
         }
 
-        class GroupHeader
+        class Card
         {
             public Panel Panel;
             public Label Count;
+            public Label[] Captions;
+            public List<Row> Rows;
         }
 
         class BufferedPanel : Panel
@@ -48,30 +60,26 @@ namespace Win11Tweak
             public BufferedPanel() { DoubleBuffered = true; }
         }
 
-        class BufferedFlow : FlowLayoutPanel
-        {
-            public BufferedFlow() { DoubleBuffered = true; }
-        }
-
-        readonly Font fontTitle = new Font("Segoe UI Semibold", 20);
+        readonly Font fontTitle = new Font("Segoe UI Semibold", 16);
         readonly Font fontItem = new Font("Segoe UI Semibold", 10);
+        readonly Font fontRow = new Font("Segoe UI", 9.5f);
         readonly Font fontDesc = new Font("Segoe UI", 9);
         readonly Font fontGroup = new Font("Segoe UI Semibold", 9);
-        readonly Font fontBadge = new Font("Segoe UI Semibold", 7.5f);
 
         readonly Engine engine = new Engine(Engine.DefaultBackupRoot());
         readonly List<Row> rows = new List<Row>();
-        readonly Dictionary<string, GroupHeader> headers = new Dictionary<string, GroupHeader>();
+        readonly List<Card> cards = new List<Card>();
         readonly float scale;
 
-        FlowLayoutPanel list;
+        Panel list;
         TextBox logBox, search;
-        Label selected;
+        Label selected, info;
         Button apply, quick, restore;
         bool busy;
 
-        public MainForm()
+        public MainForm(Hardware hardware)
         {
+            engine.Hw = hardware;
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
 
             AutoScaleMode = AutoScaleMode.None;
@@ -82,16 +90,16 @@ namespace Win11Tweak
             ForeColor = Fg;
             StartPosition = FormStartPosition.CenterScreen;
             Size work = Screen.PrimaryScreen.WorkingArea.Size;
-            Size = new Size(Math.Min(S(1000), work.Width), Math.Min(S(860), work.Height));
-            MinimumSize = new Size(Math.Min(S(900), work.Width), Math.Min(S(640), work.Height));
+            Size = new Size(Math.Min(S(1480), work.Width), Math.Min(S(900), work.Height));
+            MinimumSize = new Size(Math.Min(S(1000), work.Width), Math.Min(S(640), work.Height));
 
             SuspendLayout();
             BuildList();
+            BuildInfo();
             BuildLog();
             BuildActionBar();
-            BuildToolbar();
             BuildHeader();
-            BuildRows();
+            BuildCards();
             ResumeLayout();
 
             engine.Output = AppendLog;
@@ -138,23 +146,31 @@ namespace Win11Tweak
 
         void BuildList()
         {
-            var host = new Panel { Dock = DockStyle.Fill, Padding = P(24, 0, 12, 8), BackColor = Bg };
+            var host = new Panel { Dock = DockStyle.Fill, Padding = P(24, 0, 8, 0), BackColor = Bg };
             Controls.Add(host);
-            list = new BufferedFlow
-            {
-                Dock = DockStyle.Fill,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
-                AutoScroll = true,
-                BackColor = Bg
-            };
-            list.Resize += (s, e) => ResizeRows();
+            list = new BufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Bg };
+            list.Resize += (s, e) => LayoutCards();
             host.Controls.Add(list);
+        }
+
+        void BuildInfo()
+        {
+            info = new Label
+            {
+                Text = Hint,
+                UseMnemonic = false,
+                AutoEllipsis = true,
+                Dock = DockStyle.Bottom,
+                Height = S(40),
+                Padding = P(22, 0, 24, 0),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            Controls.Add(info);
         }
 
         void BuildLog()
         {
-            var host = new Panel { Dock = DockStyle.Bottom, Height = S(150), Padding = P(24, 0, 24, 12), BackColor = Bg };
+            var host = new Panel { Dock = DockStyle.Bottom, Height = S(110), Padding = P(24, 0, 24, 12), BackColor = Bg };
             Controls.Add(host);
             var font = new Font("Cascadia Mono", 9);
             if (font.Name != "Cascadia Mono") font = new Font("Consolas", 9);
@@ -203,74 +219,69 @@ namespace Win11Tweak
             flow.Controls.AddRange(new Control[] { apply, quick, restore, folder });
         }
 
-        void BuildToolbar()
+        void BuildHeader()
         {
-            var bar = new Panel { Dock = DockStyle.Top, Height = S(52), BackColor = Bg };
-            Controls.Add(bar);
-            search = new TextBox
+            var header = new Panel { Dock = DockStyle.Top, Height = S(80), BackColor = Bg };
+            Controls.Add(header);
+            var left = new Panel { Dock = DockStyle.Fill };
+            header.Controls.Add(left);
+            left.Controls.Add(new Label { Text = AppName, Font = fontTitle, AutoSize = true, Location = new Point(S(20), S(10)) });
+            left.Controls.Add(new Label
             {
-                Location = new Point(S(24), S(12)),
-                Width = S(240),
-                BackColor = Card,
-                ForeColor = Fg,
-                BorderStyle = BorderStyle.FixedSingle
-            };
-            search.TextChanged += (s, e) => FilterRows();
-            bar.Controls.Add(search);
+                Text = engine.Hw.Summary(),
+                UseMnemonic = false,
+                AutoEllipsis = true,
+                Font = fontDesc,
+                ForeColor = Muted,
+                Location = new Point(S(24), S(44)),
+                Size = new Size(left.Width - S(24), S(20)),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            });
             var flow = new FlowLayoutPanel
             {
                 FlowDirection = FlowDirection.RightToLeft,
                 WrapContents = false,
                 Dock = DockStyle.Right,
-                Width = S(580),
-                Padding = P(0, 10, 24, 0),
+                Width = S(630),
+                Padding = P(0, 20, 24, 0),
                 BackColor = Bg
             };
-            bar.Controls.Add(flow);
-            flow.Controls.Add(NewButton("Uncheck all", ButtonKind.Ghost, 110, 30, () => SetChecks(r => r.Shown, false)));
-            flow.Controls.Add(NewButton("Check all", ButtonKind.Ghost, 100, 30, () => SetChecks(r => r.Shown, true)));
-            flow.Controls.Add(NewButton("Recommended", ButtonKind.Ghost, 120, 30, () =>
+            header.Controls.Add(flow);
+            flow.Controls.Add(NewButton("Uncheck all", ButtonKind.Ghost, 110, 30, () => SetChecks(rows, r => false)));
+            flow.Controls.Add(NewButton("Check all", ButtonKind.Ghost, 100, 30, () => SetChecks(rows, r => true)));
+            flow.Controls.Add(NewButton("Recommended", ButtonKind.Ghost, 120, 30, () => SetChecks(rows, r => r.Tweak.Default)));
+            search = new TextBox
             {
-                foreach (Row r in rows) r.Check.Checked = r.Tweak.Default;
-            }));
+                Width = S(220),
+                Margin = P(0, 3, 4, 0),
+                BackColor = CardBg,
+                ForeColor = Fg,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            search.TextChanged += (s, e) => FilterRows();
+            flow.Controls.Add(search);
         }
 
-        void BuildHeader()
-        {
-            var header = new Panel { Dock = DockStyle.Top, Height = S(86), BackColor = Bg };
-            Controls.Add(header);
-            header.Controls.Add(new Label { Text = AppName, Font = fontTitle, AutoSize = true, Location = new Point(S(20), S(12)) });
-            header.Controls.Add(new Label
-            {
-                Text = "Clean, fast and minimal Windows 11. Every change is journaled and can be reverted with Restore.",
-                ForeColor = Muted,
-                AutoSize = true,
-                Location = new Point(S(24), S(54))
-            });
-        }
-
-        void BuildRows()
+        void BuildCards()
         {
             list.SuspendLayout();
-            foreach (Tweak tweak in Tweaks.All)
-            {
-                if (!headers.ContainsKey(tweak.Group)) AddGroupHeader(tweak.Group);
-                AddRow(tweak);
-            }
+            foreach (Tweak tweak in Tweaks.All) rows.Add(NewRow(tweak));
+            foreach (var group in rows.GroupBy(r => r.Tweak.Group)) cards.Add(NewCard(group.Key, group.OrderBy(r => r.Kind).ToList()));
+            list.Controls.AddRange(cards.Select(c => c.Panel).ToArray());
             list.ResumeLayout();
         }
 
-        void AddGroupHeader(string group)
+        Card NewCard(string group, List<Row> items)
         {
-            var panel = new BufferedPanel { Width = S(800), Height = S(40), Margin = P(0, 6, 0, 0), BackColor = Bg };
+            var panel = new BufferedPanel { Width = S(330), BackColor = CardBg };
             var title = new Label
             {
-                Text = group.ToUpperInvariant(),
+                Text = group,
                 UseMnemonic = false,
-                Font = fontGroup,
+                Font = fontItem,
                 ForeColor = Accent,
                 AutoSize = true,
-                Location = new Point(S(2), S(16))
+                Location = new Point(S(10), S(9))
             };
             panel.Controls.Add(title);
             var count = new Label
@@ -278,148 +289,182 @@ namespace Win11Tweak
                 Font = fontDesc,
                 ForeColor = Muted,
                 AutoSize = true,
-                Location = new Point(title.PreferredWidth + S(12), S(16))
+                Location = new Point(S(14) + title.PreferredWidth, S(11))
             };
             panel.Controls.Add(count);
-            AddGroupLink(panel, "None", 52, group, false);
-            AddGroupLink(panel, "All", 92, group, true);
-            list.Controls.Add(panel);
-            headers[group] = new GroupHeader { Panel = panel, Count = count };
+            if (items.Any(r => r.Available))
+            {
+                panel.Controls.Add(NewLink("None", 46, () => SetChecks(items, r => false)));
+                panel.Controls.Add(NewLink("All", 76, () => SetChecks(items, r => true)));
+            }
+            var captions = new[] { null, NewCaption("Optional", Warn), NewCaption("Not for this PC", Muted) };
+            panel.Controls.AddRange(captions.Skip(1).ToArray());
+            panel.Controls.AddRange(items.Select(r => r.Item).ToArray());
+            return new Card { Panel = panel, Count = count, Captions = captions, Rows = items };
         }
 
-        void AddGroupLink(Panel panel, string text, int fromRight, string group, bool state)
+        Label NewCaption(string text, Color color) =>
+            new Label { Text = text, Font = fontGroup, ForeColor = color, TextAlign = ContentAlignment.BottomLeft };
+
+        LinkLabel NewLink(string text, int fromRight, Action onClick)
         {
             var link = new LinkLabel
             {
                 Text = text,
                 Font = fontDesc,
                 AutoSize = true,
-                LinkColor = Accent,
+                LinkColor = Muted,
                 ActiveLinkColor = Fg,
                 LinkBehavior = LinkBehavior.HoverUnderline,
-                Location = new Point(panel.Width - S(fromRight), S(16)),
+                Location = new Point(S(330 - fromRight), S(11)),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
-            link.LinkClicked += (s, e) => SetChecks(r => r.Shown && r.Tweak.Group == group, state);
-            panel.Controls.Add(link);
+            link.LinkClicked += (s, e) => onClick();
+            return link;
         }
 
-        void AddRow(Tweak tweak)
+        Row NewRow(Tweak tweak)
         {
-            var panel = new BufferedPanel
-            {
-                Width = S(800),
-                Height = S(58),
-                Margin = P(0, 0, 0, 6),
-                BackColor = Card,
-                Cursor = Cursors.Hand
-            };
-            var check = new CheckBox
-            {
-                Text = tweak.Text,
-                UseMnemonic = false,
-                Font = fontItem,
-                ForeColor = Fg,
-                AutoSize = true,
-                Location = new Point(S(14), S(8)),
-                Checked = tweak.Default
-            };
             var row = new Row
             {
                 Tweak = tweak,
-                Panel = panel,
-                Check = check,
+                Missing = engine.Hw.Missing(tweak.Needs),
                 SearchText = (tweak.Group + " " + tweak.Text + " " + tweak.Desc).ToLowerInvariant()
             };
-            var clickable = new List<Control>
+            if (row.Available)
             {
-                panel,
-                new Label
+                var check = new CheckBox
                 {
-                    Text = tweak.Desc,
+                    Text = tweak.Text,
                     UseMnemonic = false,
-                    Font = fontDesc,
-                    ForeColor = Muted,
-                    AutoSize = true,
-                    Location = new Point(S(32), S(32))
-                }
-            };
-            if (!tweak.Default)
-            {
-                var badge = new Label
-                {
-                    Text = "OPTIONAL",
-                    Font = fontBadge,
-                    ForeColor = Warn,
-                    AutoSize = true,
-                    Anchor = AnchorStyles.Top | AnchorStyles.Right
+                    AutoEllipsis = true,
+                    Checked = tweak.Default,
+                    Cursor = Cursors.Hand
                 };
-                badge.Location = new Point(panel.Width - badge.PreferredWidth - S(16), S(11));
-                clickable.Add(badge);
+                check.CheckedChanged += (s, e) => UpdateCounts();
+                row.Item = check;
             }
-
-            panel.Controls.Add(check);
-            foreach (Control c in clickable)
+            else
             {
-                if (c != panel) panel.Controls.Add(c);
-                c.Click += (s, e) => check.Checked = !check.Checked;
+                row.Item = new Label
+                {
+                    Text = tweak.Text,
+                    UseMnemonic = false,
+                    AutoEllipsis = true,
+                    ForeColor = Off,
+                    Padding = P(15, 0, 0, 0),
+                    TextAlign = ContentAlignment.MiddleLeft
+                };
             }
-            foreach (Control c in clickable.Concat(new[] { check }))
-            {
-                c.MouseEnter += (s, e) => ColorRow(row);
-                c.MouseLeave += (s, e) => ColorRow(row);
-            }
-            check.CheckedChanged += (s, e) => { ColorRow(row); UpdateCounts(); };
-
-            list.Controls.Add(panel);
-            rows.Add(row);
-            ColorRow(row);
+            row.Item.Font = fontRow;
+            row.Item.BackColor = CardBg;
+            row.Item.Enter += (s, e) => ShowInfo(row);
+            row.Item.MouseEnter += (s, e) => { row.Item.BackColor = CardHover; ShowInfo(row); };
+            row.Item.MouseLeave += (s, e) => row.Item.BackColor = CardBg;
+            return row;
         }
 
-        static void ColorRow(Row row)
+        void ShowInfo(Row row)
         {
-            bool hover = row.Panel.IsHandleCreated &&
-                         row.Panel.ClientRectangle.Contains(row.Panel.PointToClient(Cursor.Position));
-            row.Panel.BackColor = hover ? CardHover : row.Check.Checked ? CardOn : Card;
+            info.Text = row.Tweak.Text + (row.Available ? ": " : " (" + row.Missing + "): ") + row.Tweak.Desc;
         }
 
-        void ResizeRows()
+        void LayoutCards()
         {
-            int width = list.ClientSize.Width - S(14);
-            if (width < S(300)) return;
+            int gap = S(12);
+            int width = list.Width - SystemInformation.VerticalScrollBarWidth - S(8);
+            if (width < S(200)) return;
+            int columns = Math.Max(1, (width + gap) / (S(330) + gap));
+            int cardWidth = (width - gap * (columns - 1)) / columns;
+
             list.SuspendLayout();
-            foreach (Control c in list.Controls) c.Width = width;
+            List<Card> shown = cards.Where(c => c.Rows.Any(r => r.Shown)).ToList();
+            foreach (Card c in cards) c.Panel.Visible = shown.Contains(c);
+            int[] heights = shown.Select(c => ArrangeCard(c, cardWidth)).ToArray();
+            int limit = heights.DefaultIfEmpty(0).Max();
+            int[] place = Split(heights, limit, gap);
+            while (place.DefaultIfEmpty(0).Max() >= columns)
+            {
+                limit += S(8);
+                place = Split(heights, limit, gap);
+            }
+
+            Point scroll = list.AutoScrollPosition;
+            int top = 0;
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (i > 0 && place[i] != place[i - 1]) top = 0;
+                shown[i].Panel.SetBounds(scroll.X + place[i] * (cardWidth + gap), scroll.Y + top, cardWidth, heights[i]);
+                top += heights[i] + gap;
+            }
             list.ResumeLayout();
+            if (list.HorizontalScroll.Visible) list.PerformLayout();
+        }
+
+        static int[] Split(int[] heights, int limit, int gap)
+        {
+            var place = new int[heights.Length];
+            int column = 0, used = 0;
+            for (int i = 0; i < heights.Length; i++)
+            {
+                if (used > 0 && used + heights[i] > limit)
+                {
+                    column++;
+                    used = 0;
+                }
+                place[i] = column;
+                used += heights[i] + gap;
+            }
+            return place;
+        }
+
+        int ArrangeCard(Card card, int width)
+        {
+            int inner = width - S(20), top = S(34);
+            for (int kind = 0; kind < card.Captions.Length; kind++)
+            {
+                List<Row> items = card.Rows.Where(r => r.Kind == kind && r.Shown).ToList();
+                Label caption = card.Captions[kind];
+                if (caption != null)
+                {
+                    caption.Visible = items.Count > 0;
+                    caption.SetBounds(S(10), top, inner, S(22));
+                    if (items.Count > 0) top += S(24);
+                }
+                foreach (Row r in items)
+                {
+                    r.Item.SetBounds(S(12), top, inner, S(24));
+                    top += S(24);
+                }
+            }
+            foreach (Row r in card.Rows) r.Item.Visible = r.Shown;
+            return top + S(8);
         }
 
         void FilterRows()
         {
             string query = search.Text.Trim().ToLowerInvariant();
-            list.SuspendLayout();
-            foreach (Row r in rows)
-            {
-                r.Shown = r.SearchText.Contains(query);
-                r.Panel.Visible = r.Shown;
-            }
-            foreach (var h in headers) h.Value.Panel.Visible = rows.Any(r => r.Shown && r.Tweak.Group == h.Key);
-            list.ResumeLayout();
+            foreach (Row r in rows) r.Shown = r.SearchText.Contains(query);
+            list.AutoScrollPosition = Point.Empty;
+            LayoutCards();
+            info.Text = rows.Any(r => r.Shown) ? Hint : "No tweaks found.";
         }
 
-        void SetChecks(Func<Row, bool> filter, bool state)
+        void SetChecks(IEnumerable<Row> items, Func<Row, bool> state)
         {
-            foreach (Row r in rows.Where(filter)) r.Check.Checked = state;
+            foreach (Row r in items.Where(r => r.Shown && r.Available)) r.Checked = state(r);
         }
 
         void UpdateCounts()
         {
-            int count = rows.Count(r => r.Check.Checked);
-            selected.Text = count + " of " + rows.Count + " tweaks selected";
+            int count = rows.Count(r => r.Checked);
+            selected.Text = count + " of " + rows.Count(r => r.Available) + " tweaks selected";
             apply.Enabled = quick.Enabled = count > 0 && !busy;
             restore.Enabled = !busy;
-            foreach (var h in headers)
+            foreach (Card c in cards)
             {
-                var group = rows.Where(r => r.Tweak.Group == h.Key).ToList();
-                h.Value.Count.Text = group.Count(r => r.Check.Checked) + " / " + group.Count;
+                int usable = c.Rows.Count(r => r.Available);
+                c.Count.Text = usable == 0 ? "" : c.Rows.Count(r => r.Checked) + " / " + usable;
             }
         }
 
@@ -448,7 +493,7 @@ namespace Win11Tweak
 
         async void RunTweaks(bool withBackup)
         {
-            List<Tweak> chosen = rows.Where(r => r.Check.Checked).Select(r => r.Tweak).ToList();
+            List<Tweak> chosen = rows.Where(r => r.Checked).Select(r => r.Tweak).ToList();
             if (chosen.Count == 0) return;
             DialogResult answer = withBackup
                 ? Ask("A backup will be created and " + chosen.Count + " tweaks applied.\n\nContinue?", MessageBoxIcon.Question)
@@ -524,8 +569,8 @@ namespace Win11Tweak
 
         void ShowFailure(Exception ex)
         {
-            engine.Log("   ! " + ex.Message);
-            MessageBox.Show(this, "Something went wrong:\n\n" + ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            engine.Log("   ! " + Messages.Describe(ex));
+            MessageBox.Show(this, "Something went wrong:\n\n" + Messages.Describe(ex), AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -541,7 +586,7 @@ namespace Win11Tweak
             SendMessage(search.Handle, 0x1501, (IntPtr)1, "Search tweaks...");
             SetWindowTheme(list.Handle, "DarkMode_Explorer", null);
             SetWindowTheme(logBox.Handle, "DarkMode_Explorer", null);
-            ResizeRows();
+            LayoutCards();
             list.Focus();
             engine.Log("Ready. Pick your tweaks and click \"Backup & apply\".");
         }
