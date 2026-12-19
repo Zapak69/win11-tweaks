@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Win11 Tweak</title>
-<meta name="description" content="Remove bloatware, ads and telemetry from Windows 11 and tune it for speed. One PowerShell command, with backup and restore.">
+<meta name="description" content="Remove bloatware, ads and telemetry from Windows 11 and tune it for speed. One PowerShell command or a small app, with backup and restore.">
 <meta name="theme-color" content="#131315">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%234ca0ff' d='M1 1h6.5v6.5H1zM8.5 1H15v6.5H8.5zM1 8.5h6.5V15H1zM8.5 8.5H15V15H8.5z'/%3E%3C/svg%3E">
 <style>
@@ -82,6 +82,23 @@
   .copy:hover { background: var(--button-hover); }
   .copy:active { background: var(--button); }
   .hint { margin-top: .9rem; color: var(--muted); }
+  .get { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; margin-top: 2rem; }
+  .get p { max-width: 48ch; color: var(--muted); }
+  .download {
+    display: inline-flex;
+    align-items: center;
+    gap: .6rem;
+    min-height: 2.75rem;
+    padding: 0 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--surface);
+    color: var(--fg);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .download:hover { border-color: var(--accent); }
+  .download svg { flex: none; color: var(--accent); }
 
   section { padding-block: 3.5rem; border-top: 1px solid var(--line); }
   h2 { font-size: 1.6rem; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; }
@@ -115,6 +132,7 @@
   @media (max-width: 40rem) {
     .wrap { padding-inline: 1.1rem; }
     .cmd { flex-direction: column; align-items: stretch; padding: 1rem; }
+    .download { width: 100%; justify-content: center; }
     .group { grid-template-columns: 1fr; gap: .75rem; }
     .group h3 { color: var(--accent); }
     section { padding-block: 2.75rem; }
@@ -141,6 +159,13 @@
       <button class="copy" type="button" data-copy="ps" aria-label="Copy PowerShell command">Copy</button>
     </div>
     <p class="hint">Paste it into PowerShell and press Enter. <a href="https://github.com/Zapak69/win11-tweaks/blob/main/Win11Tweak.ps1">Read the script first</a> if you want to see what it does.</p>
+    <div class="get">
+      <a class="download" href="https://github.com/Zapak69/win11-tweaks/releases/download/Release/Win11Tweak.exe">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v8M4.5 6.75 8 10.25l3.5-3.5M2.5 13.5h11"/></svg>
+        Download Win11Tweak.exe
+      </a>
+      <p>Prefer an app? Same tweaks, no command and nothing to install.</p>
+    </div>
   </div>
 
   <section id="run">
@@ -162,7 +187,12 @@
     </div>
 
     <div class="other">
-      <h3>Without the command</h3>
+      <h3>With the app</h3>
+      <p><a href="https://github.com/Zapak69/win11-tweaks/releases/download/Release/Win11Tweak.exe">Download Win11Tweak.exe</a>, double-click it and confirm the administrator prompt. The app is not code-signed, so SmartScreen may warn you the first time. To run it anyway, click <b>More info</b>, then <b>Run anyway</b>.</p>
+    </div>
+
+    <div class="other">
+      <h3>Offline, with the script</h3>
       <p><a href="https://github.com/Zapak69/win11-tweaks/archive/refs/heads/main.zip">Download the ZIP</a>, extract it and double-click <code>Run.bat</code>.</p>
     </div>
   </section>
@@ -244,7 +274,7 @@
       <dt>Revert a run</dt>
       <dd>Open Win11 Tweak, click <b>Restore...</b> and pick the <code>changes.json</code> file from that run.</dd>
       <dt>Where backups are saved</dt>
-      <dd><code>%LOCALAPPDATA%\Win11Tweak\Backups</code> when started with a command, or the <code>Backups</code> folder next to the script when started with <code>Run.bat</code>.</dd>
+      <dd><code>%LOCALAPPDATA%\Win11Tweak\Backups</code> when started with a command, or a <code>Backups</code> folder next to <code>Win11Tweak.exe</code> or <code>Run.bat</code> when you start one of those.</dd>
       <dt>What Restore cannot bring back</dt>
       <dd>Removed apps and deleted temporary files. Apps can be reinstalled from the Microsoft Store.</dd>
     </dl>

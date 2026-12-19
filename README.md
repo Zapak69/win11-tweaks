@@ -24,7 +24,7 @@ Offline: download the repository and double-click `Run.bat`.
 
 ### Windows app (.exe)
 
-`Win11Tweak.exe` is the same tool as a standalone C# app. It needs no PowerShell window and no installation, only Windows 11. The exe is not code-signed, so SmartScreen may show a warning on first launch. License activation is only in the PowerShell version.
+[Download Win11Tweak.exe](https://github.com/Zapak69/win11-tweaks/releases/download/Release/Win11Tweak.exe). It is the same tool as a standalone C# app. It needs no PowerShell window and no installation, only Windows 11. The exe is not code-signed, so SmartScreen may show a warning on first launch. License activation is only in the PowerShell version.
 
 Build it yourself with the .NET SDK:
 
